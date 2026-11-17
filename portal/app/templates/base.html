@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · SOC-ML</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='/styles.css') }}">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="primary-nav" aria-label="Основная навигация">
+        <a class="nav-link {% if request.url.path.startswith('/alerts') %}selected{% endif %}" href="/alerts">
+          <span aria-hidden="true">▤</span> Очередь предупреждений
+        </a>
+        <a class="nav-link {% if request.url.path == '/analytics' %}selected{% endif %}" href="/analytics">
+          <span aria-hidden="true">▥</span> Аналитика
+        </a>
+      </nav>
+    </aside>
+    <main class="main">
+      <div class="topbar">
+        <div class="top-context">Мониторинг безопасности <span>/</span> {{ title }}</div>
+      </div>
+      <div class="content">{% block content %}{% endblock %}</div>
+    </main>
+  </div>
+</body>
+</html>

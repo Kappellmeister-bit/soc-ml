@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="back-row"><a href="/alerts">← Вернуться к очереди предупреждений</a></div>
+<header class="page-heading">
+  <div>
+    <p class="eyebrow">РАССЛЕДОВАНИЕ ПРЕДУПРЕЖДЕНИЯ / {{ alert.wazuh_id }}</p>
+    <h1>{{ alert.title }}</h1>
+    <p class="subtitle">{{ alert.agent }} · {{ alert.timestamp }}</p>
+  </div>
+  {% if not alert.review %}<span class="tag tag-pending">Ожидает проверки</span>
+  {% elif alert.review.verdict == 'tp' %}<span class="tag tag-danger">Атака подтверждена</span>
+  {% elif alert.review.verdict == 'fp' %}<span class="tag tag-success">Ложная тревога</span>
+  {% else %}<span class="tag tag-neutral">Не определено</span>{% endif %}
+</header>
+{% if saved %}<div class="success-banner">Решение сохранено.</div>{% endif %}
+<div class="detail-grid">
+  <div class="detail-left">
+    <section class="panel padded">
+      <div class="section-heading"><h2>Сведения о предупреждении</h2></div>
+      <div class="info-grid">
+        <div><small>IP-адрес источника</small><strong class="mono">{{ alert.source_ip }}</strong></div>
+        <div><small>Агент</small><strong>{{ alert.agent }}</strong></div>
+        <div><small>Целевая учётная запись</small><strong>{{ alert.account }}</strong></div>
+        <div><small>ID правила</small><strong>{{ alert.rule_id }}</strong></div>
+        <div><small>ID исходного предупреждения</small><strong class="mono">{{ alert.wazuh_id }}</strong></div>
+      </div>
+    </section>
+    <section class="panel padded">
+      <div class="section-heading"><h2>Данные предупреждения</h2></div>
+      <div class="evidence">
+        {% for item in alert.details %}
+        <div><span>{{ item.label }}</span><strong>{{ item.value }}</strong></div>
+        {% endfor %}
+      </div>
+      <h3>Исходные строки журнала</h3>
+      {% for evidence in alert.raw_evidence %}
+      {% if evidence %}<pre class="log-entry">{{ evidence }}</pre>{% endif %}
+      {% endfor %}
+    </section>
+    <section class="panel padded">
+      <div class="section-heading"><h2>История решений</h2></div>
+      {% if not alert.history %}<p class="quiet">По этому предупреждению ещё нет решений аналитика.</p>
+      {% else %}
+      <div class="history">
+        {% for record in alert.history|reverse %}
+        <div class="history-item">
+          <span class="history-icon">✓</span>
+          <div>
+            <strong>{% if record.verdict == 'tp' %}Атака подтверждена{% elif record.verdict == 'fp' %}Ложная тревога{% else %}Не определено{% endif %}</strong>
+            <small>{{ record.reviewed_at }}</small>
+            {% if record.note %}<p>{{ record.note }}</p>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </section>
+  </div>
+  <div class="detail-right">
+    <section class="panel padded">
+      <div class="section-heading"><h2>Решение аналитика</h2></div>
+      <p class="quiet">Является ли выявленная активность атакой?</p>
+      <form action="/alerts/{{ alert.id }}/review" method="post" class="review-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="choice"><input type="radio" name="verdict" value="tp" required {% if alert.review and alert.review.verdict == 'tp' %}checked{% endif %}><span><strong>Подтверждённая атака (TP)</strong><small>Вредоносная активность подтверждена</small></span></label>
+        <label class="choice"><input type="radio" name="verdict" value="fp" {% if alert.review and alert.review.verdict == 'fp' %}checked{% endif %}><span><strong>Ложная тревога (FP)</strong><small>Легитимная активность</small></span></label>
+        <label class="choice"><input type="radio" name="verdict" value="uncertain" {% if alert.review and alert.review.verdict == 'uncertain' %}checked{% endif %}><span><strong>Не определено</strong><small>Недостаточно данных для вывода</small></span></label>
+        <label class="form-label" for="note">Комментарий (необязательно)</label>
+        <textarea name="note" id="note" maxlength="500" rows="3" placeholder="Основание для решения…"></textarea>
+        <button class="btn btn-primary" type="submit">Сохранить решение</button>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}

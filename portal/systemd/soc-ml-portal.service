@@ -1,0 +1,28 @@
+[Unit]
+Description=SOC-ML — панель аналитика
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=socportal
+Group=socportal
+WorkingDirectory=/opt/soc-ml-portal
+EnvironmentFile=/etc/soc-ml-portal.env
+LoadCredential=indexer_password:/etc/soc-ml-portal/indexer-password
+ExecStart=/opt/soc-ml-portal/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
