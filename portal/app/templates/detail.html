@@ -57,6 +57,16 @@
     </section>
   </div>
   <div class="detail-right">
+    {% if alert.prediction %}
+    <section class="panel padded">
+      <div class="section-heading"><h2>Оценка модели</h2></div>
+      <div class="info-grid">
+        <div><small>Вероятность атаки</small><strong>{{ '%.1f'|format(alert.prediction.attack_probability * 100) }}%</strong></div>
+        <div><small>Версия модели</small><strong>{{ alert.prediction.model_version }}</strong></div>
+        <div><small>Результат</small><strong>{{ 'Атака' if alert.prediction.predicted_attack else 'Не подтверждена моделью' }}</strong></div>
+      </div>
+    </section>
+    {% endif %}
     <section class="panel padded">
       <div class="section-heading"><h2>Решение аналитика</h2></div>
       <p class="quiet">Является ли выявленная активность атакой?</p>

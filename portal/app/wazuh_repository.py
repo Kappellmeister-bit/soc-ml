@@ -1,6 +1,7 @@
 """Чтение предупреждений и хранение решений аналитиков в Wazuh Indexer."""
 import base64
 import json
+import logging
 import os
 import re
 import secrets
@@ -15,6 +16,7 @@ from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 _ALLOWED = {'tp', 'fp', 'uncertain'}
 _SAFE_ID = re.compile(r'^[A-Za-z0-9_-]{1,160}$')
 REVIEW_INDEX = 'soc-ml-reviews-v1'
+PREDICTION_INDEX = 'soc-ml-predictions-v1'
 
 
 class WazuhError(RuntimeError):
@@ -39,7 +41,7 @@ class WazuhRepository:
         # У сертификата Wazuh может отсутствовать IP-адрес в SAN.
         context.check_hostname = False
         self.opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context))
-        rules = os.environ.get('SOCML_WAZUH_RULES', '5712').split(',')
+        rules = os.environ.get('SOCML_WAZUH_RULES', '5712,5763').split(',')
         self.rules = [r.strip() for r in rules if r.strip().isdigit()]
         if not self.rules:
             raise RuntimeError('Не указаны корректные номера правил')
@@ -118,6 +120,44 @@ class WazuhRepository:
                 raise WazuhError('Indexer не вернул курсор для следующей страницы')
         return result
 
+    def _get_predictions(self, alert_ids):
+        ids = [str(value) for value in alert_ids if value]
+        if not ids:
+            return {}
+        result = {}
+        cursor = None
+        processed = 0
+        try:
+            while True:
+                query = {
+                    'size': 500,
+                    '_source': ['wazuh_doc_id', 'model_version', 'attack_probability',
+                                'predicted_attack', 'threshold', 'timestamp'],
+                    'query': {'terms': {'wazuh_doc_id': ids}},
+                    'sort': [{'timestamp': {'order': 'desc'}}, {'feature_doc_id': {'order': 'asc'}}],
+                }
+                if cursor is not None:
+                    query['search_after'] = cursor
+                response = self._request(f'/{PREDICTION_INDEX}/_search', body=query)
+                hits = response.get('hits', {}).get('hits', [])
+                for hit in hits:
+                    record = hit.get('_source') or {}
+                    key = record.get('wazuh_doc_id')
+                    if key in ids and key not in result:
+                        result[key] = record
+                processed += len(hits)
+                if len(hits) < 500:
+                    return result
+                if processed >= 10000:
+                    raise WazuhError('Слишком много записей прогнозирования')
+                cursor = hits[-1].get('sort')
+                if cursor is None:
+                    raise WazuhError('Не получен курсор прогнозирования')
+        except WazuhError as exc:
+            # Ошибка подсистемы прогнозирования не блокирует просмотр предупреждений.
+            logging.getLogger(__name__).warning('Не удалось получить прогнозы: %s', exc)
+            return {}
+
     def alerts(self):
         body = {
             'size': self.limit,
@@ -129,7 +169,8 @@ class WazuhRepository:
         }
         hits = self._search(body)
         reviews = self._get_indexer_reviews(hit.get('_id') for hit in hits)
-        return [self._adapt(hit, reviews) for hit in hits]
+        predictions = self._get_predictions(hit.get('_id') for hit in hits)
+        return [self._adapt(hit, reviews, predictions) for hit in hits]
 
     def get_alert(self, alert_id):
         if not _SAFE_ID.fullmatch(alert_id):
@@ -143,7 +184,8 @@ class WazuhRepository:
         hits = self._search(body)
         if not hits:
             return None
-        return self._adapt(hits[0], self._get_indexer_reviews([alert_id]))
+        return self._adapt(hits[0], self._get_indexer_reviews([alert_id]),
+                           self._get_predictions([alert_id]))
 
     @staticmethod
     def _pretty_time(raw):
@@ -155,7 +197,7 @@ class WazuhRepository:
         except ValueError:
             return str(raw)
 
-    def _adapt(self, hit, reviews):
+    def _adapt(self, hit, reviews, predictions):
         src = hit.get('_source') or {}
         data = src.get('data') or {}
         rule = src.get('rule') or {}
@@ -178,7 +220,10 @@ class WazuhRepository:
             'id': _id,
             'wazuh_id': str(src.get('id', '—')),
             'wazuh_index': str(hit.get('_index', '—')),
-            'title': 'Подозрение на перебор паролей SSH' if str(rule.get('id')) == '5712' else 'Предупреждение Wazuh',
+            'title': {
+                '5712': 'Подозрение на перебор SSH: несуществующие пользователи',
+                '5763': 'Подозрение на перебор SSH: ошибки пароля',
+            }.get(str(rule.get('id')), 'Предупреждение Wazuh'),
             'agent': agent.get('name', '—'),
             'source_ip': ip,
             'rule_id': str(rule.get('id', '—')),
@@ -190,6 +235,7 @@ class WazuhRepository:
             'raw_evidence': [src.get('full_log', ''), src.get('previous_output', '')],
             'review': history[-1] if history else None,
             'history': history,
+            'prediction': predictions.get(_id),
         }
 
     def _append_review(self, record, event_id=None):
