@@ -37,6 +37,17 @@
       {% if evidence %}<pre class="log-entry">{{ evidence }}</pre>{% endif %}
       {% endfor %}
     </section>
+    {% if alert.review %}
+    <section class="panel padded">
+      <div class="section-heading"><h2>Подтверждение метки</h2></div>
+      {% if alert.label_status and alert.label_status.verified %}
+      <p>Последнее решение подтверждено оператором.</p>
+      <p class="quiet">Использование в обучении: {{ 'разрешено' if alert.label_status.training_eligible else 'запрещено' }}.</p>
+      {% else %}
+      <p class="quiet">Последнее решение ещё не подтверждено для обучения.</p>
+      {% endif %}
+    </section>
+    {% endif %}
     <section class="panel padded">
       <div class="section-heading"><h2>История решений</h2></div>
       {% if not alert.history %}<p class="quiet">По этому предупреждению ещё нет решений аналитика.</p>
@@ -65,6 +76,23 @@
         <div><small>Версия модели</small><strong>{{ alert.prediction.model_version }}</strong></div>
         <div><small>Результат</small><strong>{{ 'Атака' if alert.prediction.predicted_attack else 'Не подтверждена моделью' }}</strong></div>
       </div>
+    </section>
+    {% endif %}
+    {% if alert.shadow_prediction %}
+    <section class="panel padded">
+      <div class="section-heading"><h2>Оценка ML</h2></div>
+      <div class="info-grid">
+        <div><small>Балльная оценка атаки</small><strong>{{ '%.1f'|format(alert.shadow_prediction.attack_score * 100) }}%</strong></div>
+        <div><small>Версия модели</small><strong>{{ alert.shadow_prediction.model_id }}</strong></div>
+        <div><small>Классификация</small><strong>{{ 'Атака' if alert.shadow_prediction.predicted_attack else 'Не атака' }}</strong></div>
+        <div><small>Обучающий пример</small><strong>{{ 'Да' if alert.shadow_prediction.in_training_set else 'Нет' }}</strong></div>
+      </div>
+      <p class="quiet">Экспериментальная модель без независимой проверки. Оценка не заменяет решение аналитика.</p>
+    </section>
+    {% endif %}
+    {% if alert.model_mode == 'unavailable' %}
+    <section class="panel padded">
+      <p class="quiet">Актуальная модель пока недоступна. Предупреждение Wazuh показано без ML-оценки.</p>
     </section>
     {% endif %}
     <section class="panel padded">

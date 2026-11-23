@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Агрегация Windows-событий 4625 в пятиминутные векторы признаков.
+"""Aggregate Windows 4625 events from Wazuh Indexer into 5-minute feature records.
 
-Обрабатываются завершённые интервалы. Положение обработки сохраняется
-в Wazuh Indexer без дополнительной базы данных.
+A single-node lab prototype. Operates on COMPLETE windows, and tracks the
+next unprocessed window in Wazuh Indexer (no separate database).
 """
 
 import argparse
@@ -25,7 +25,7 @@ STATE_ID = "windows-4625-v1"
 def parse_utc(value):
     dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if dt.tzinfo is None:
-        raise ValueError("Во времени обязательно указать часовой пояс, например 2026-11-10T18:00:00Z")
+        raise ValueError("Timestamp needs an explicit timezone, e.g. 2026-11-10T18:00:00Z")
     return dt.astimezone(timezone.utc)
 
 
@@ -58,13 +58,13 @@ def max_burst(times):
 def get_client():
     client = OpenSearch(
         hosts=[{"host": "127.0.0.1", "port": 9200}],
-        http_auth=("admin", getpass("Пароль администратора Wazuh Indexer: ")),
+        http_auth=("admin", getpass("Wazuh Indexer admin password: ")),
         use_ssl=True, verify_certs=True,
         ca_certs="/etc/wazuh-indexer/certs/root-ca.pem",
         ssl_assert_hostname=False, timeout=30,
     )
     if not client.ping():
-        raise RuntimeError("Нет соединения с Wazuh Indexer")
+        raise RuntimeError("Unable to connect to Wazuh Indexer")
     return client
 
 
@@ -117,7 +117,7 @@ def fetch_events(client, start, end):
             {"range": {"timestamp": {"gte": stamp(start), "lt": stamp(end)}}},
         ]}}
     }
-    # Постраничный запрос снимает ограничение на первые 10 000 результатов.
+    # Scroll pagination avoids the 10,000-result from/size limit.
     return helpers.scan(client, index=SOURCE_INDEX, query=query,
                         size=500, scroll="2m", clear_scroll=True,
                         request_timeout=60)
@@ -182,8 +182,8 @@ def build_features(hits):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--since", help="Начало периода в UTC, например 2026-11-10T18:00:00Z")
-    parser.add_argument("--dry-run", action="store_true", help="Просмотр без записи в Indexer")
+    parser.add_argument("--since", help="Initial UTC start, e.g. 2026-11-10T18:00:00Z")
+    parser.add_argument("--dry-run", action="store_true", help="Preview without writing anything")
     args = parser.parse_args()
 
     client = get_client()
@@ -199,12 +199,12 @@ def main():
 
     end = floor_window(datetime.now(timezone.utc) - LATENESS)
     if start >= end:
-        print("Нет завершённых временных окон для обработки.")
+        print("No completed windows to process yet.")
         return
     if not args.dry_run:
         ensure_indices(client)
 
-    print(f"Обработка [{stamp(start)}, {stamp(end)}) | dry-run={args.dry_run}")
+    print(f"Processing [{stamp(start)}, {stamp(end)}) | dry-run={args.dry_run}")
     total_raw = total_unique = total_created = total_existing = 0
     current = start
     while current < end:
@@ -222,7 +222,7 @@ def main():
             except ConflictError:
                 existing_count += 1
         if not args.dry_run:
-            # Контрольная точка обновляется после сохранения всех документов окна.
+            # Advance only after every window document in this interval is written.
             client.index(index=STATE_INDEX, id=STATE_ID, body={
                 "next_window": stamp(boundary),
                 "updated_at": stamp(datetime.now(timezone.utc)),
@@ -233,13 +233,13 @@ def main():
         total_existing += existing_count
         if raw:
             print(f"  {stamp(current)}..{stamp(boundary)}: "
-                  f"raw={raw}, уникальных={unique}, feature_windows={len(documents)}, "
+                  f"raw={raw}, distinct={unique}, feature_windows={len(documents)}, "
                   f"created={created}, already_present={existing_count}")
         current = boundary
-    print(f"Готово. Исходных={total_raw}, уникальных={total_unique}, "
+    print(f"Done. Raw={total_raw}, distinct={total_unique}, "
           f"created={total_created}, already_present={total_existing}.")
     if not args.dry_run:
-        print(f"Сохранено в {FEATURE_INDEX}; контрольная точка в {STATE_INDEX}.")
+        print(f"Saved in {FEATURE_INDEX}; checkpoint saved in {STATE_INDEX}.")
 
 
 if __name__ == "__main__":

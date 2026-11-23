@@ -1,0 +1,11 @@
+[Unit]
+Description=SOC-ML verified SSH feedback candidate evaluation schedule
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=30min
+AccuracySec=1min
+Unit=soc-ml-feedback.service
+
+[Install]
+WantedBy=timers.target

@@ -25,6 +25,9 @@ FEATURES = (
     "failure_events", "unique_accounts", "distinct_source_ports",
     "events_per_minute", "max_events_10s", "event_span_seconds",
     "missing_port_events",
+    "prior_failures_24h", "prior_successes_24h", "prior_distinct_accounts_24h",
+    "prior_bruteforce_alerts_7d", "source_context_known", "known_automation_source",
+    "is_password_failure_alert",
 )
 META = (
     "feature_doc_id", "label", "agent_id", "source_ip",
@@ -32,8 +35,8 @@ META = (
 )
 CSV_COLUMNS = META + FEATURES
 EXPECTED_EVENT = "ssh_bruteforce_alert"
-FEATURE_VERSION = "v2"
-DEFAULT_STORE = "/var/lib/soc-ml/ssh-model"
+FEATURE_VERSION = "v3"
+DEFAULT_STORE = "/var/lib/soc-ml/ssh-model-v3"
 THRESHOLD = 0.5
 
 
@@ -114,12 +117,22 @@ def read_csv(path: Path):
                 require(math.isfinite(val), f"Неконечное значение признака {name} on line {line}")
                 vector.append(val)
             require(all(v >= 0 for v in vector), f"Отрицательное значение признака в строке {line}")
-            n, unique, ports, rate, burst, span, missing_ports = vector
+            (n, unique, ports, rate, burst, span, missing_ports,
+             previous_failures, previous_successes, previous_accounts, previous_alerts,
+             context_known, automation_source, password_alert) = vector
             require(n >= 1 and unique <= n and ports <= n and burst <= n and missing_ports <= n,
                     f"Несогласованные счётчики в строке {line}")
             require(0 <= span <= 120.001, f"Неверная длительность интервала в строке {line}")
             require(abs(rate - n / 2) < 0.011,
                     f"Несогласованная частота событий в строке {line}")
+            require(previous_accounts <= previous_failures,
+                    f"Число прежних аккаунтов больше числа неудач в строке {line}")
+            require(context_known in (0, 1) and automation_source in (0, 1),
+                    f"Контекст источника должен быть двоичным в строке {line}")
+            require(automation_source <= context_known,
+                    f"Недопустимый контекст автоматизации в строке {line}")
+            require(password_alert in (0, 1),
+                    f"Некорректный тип SSH-предупреждения в строке {line}")
             require(bool(check(row["dataset_group"])), f"Нет группы наблюдений в строке {line}")
             rows.append((feature_id, int(label_string), vector))
             groups.append(row["dataset_group"].strip())

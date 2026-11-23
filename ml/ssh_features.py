@@ -6,13 +6,14 @@ import hashlib
 import json
 import os
 import re
+from ipaddress import ip_address
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from opensearchpy import ConflictError, OpenSearch, helpers
 
 SOURCE_INDEX = "wazuh-alerts-*"
-FEATURE_INDEX = "soc-ml-features-v2"
+FEATURE_INDEX = "soc-ml-features-v3"
 WINDOW_SECONDS = 120
 ALERT_TO_SOURCE = {"5712": "5710", "5763": "5760"}
 PASSWORD_LOG = re.compile(
@@ -133,7 +134,7 @@ def max_burst(times, seconds=10):
     return maximum
 
 
-def make_document(alert, events, start, end):
+def make_document(alert, events, start, end, historic):
     src = alert["_source"]
     data = src.get("data") or {}
     agent = src.get("agent") or {}
@@ -160,12 +161,12 @@ def make_document(alert, events, start, end):
     count = len(events)
     alert_rule = str((src.get("rule") or {}).get("id") or "")
     feature_id = hashlib.sha256(
-        f"ssh-{alert_rule}-v2|{alert['_index']}|{alert['_id']}".encode("utf-8")
+        f"ssh-{alert_rule}-v3|{alert['_index']}|{alert['_id']}".encode("utf-8")
     ).hexdigest()
     return feature_id, {
         "timestamp": iso_time(end),
         "created_at": iso_time(datetime.now(timezone.utc)),
-        "feature_version": "v2",
+        "feature_version": "v3",
         "event_type": "ssh_bruteforce_alert",
         "wazuh_index": alert["_index"],
         "wazuh_doc_id": alert["_id"],
@@ -188,22 +189,123 @@ def make_document(alert, events, start, end):
             "max_events_10s": max_burst(times) if times else 0,
             "event_span_seconds": round((times[-1] - times[0]).total_seconds(), 3) if len(times) > 1 else 0.0,
             "missing_port_events": missing_ports,
+            "is_password_failure_alert": int(alert_rule == "5763"),
+            **historic,
         },
+    }
+
+
+def history_events(client, alert, start, lookback, rules, limit):
+    """События до текущего окна: история не включает исследуемое срабатывание."""
+    src = alert["_source"]
+    filters = [
+        {"terms": {"rule.id": list(rules)}},
+        {"term": {"agent.id": str(src["agent"]["id"])}},
+        {"term": {"data.srcip": str(src["data"]["srcip"])}},
+        {"range": {"timestamp": {
+            "gte": iso_time(start - lookback), "lt": iso_time(start),
+        }}},
+    ]
+    found = []
+    for hit in scan(client, filters):
+        row = hit.get("_source") or {}
+        if (str((row.get("agent") or {}).get("id") or "") != str(src["agent"]["id"])
+                or str((row.get("data") or {}).get("srcip") or "") != str(src["data"]["srcip"])
+                or str((row.get("rule") or {}).get("id") or "") not in rules):
+            continue
+        event_time = parse_time(row["timestamp"])
+        if not start - lookback <= event_time < start:
+            continue
+        found.append(hit)
+        if len(found) > limit:
+            raise RuntimeError(f"История превышает {limit} событий для {alert['_id']}; "
+                               "измените --history-limit")
+    return found
+
+
+def load_source_registry(path):
+    """Учитываем только контекст, официально зафиксированный до события."""
+    if not path.is_file():
+        return []
+    content = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(content, dict) or not isinstance(content.get("sources"), list):
+        raise ValueError("Реестр источников: требуется объект с массивом sources")
+    result = []
+    for row in content["sources"]:
+        if not isinstance(row, dict) or not all(row.get(x) for x in
+                                                ("agent_id", "source_ip", "kind", "recorded_at", "valid_from")):
+            raise ValueError("Реестр источников: отсутствуют обязательные поля")
+        if row["kind"] not in ("automation", "other"):
+            raise ValueError("Реестр источников: kind должен быть automation или other")
+        ip = str(ip_address(row["source_ip"]))
+        recorded_at = parse_time(row["recorded_at"])
+        valid_from = parse_time(row["valid_from"])
+        valid_until = parse_time(row["valid_until"]) if row.get("valid_until") else None
+        if valid_until and valid_until <= valid_from:
+            raise ValueError("Реестр источников: недопустимый срок действия")
+        result.append({"agent_id": str(row["agent_id"]), "source_ip": ip,
+                       "kind": row["kind"], "recorded_at": recorded_at,
+                       "valid_from": valid_from, "valid_until": valid_until})
+    return result
+
+
+def source_context(registry, agent_id, source_ip, start):
+    matched = [r for r in registry
+               if r["agent_id"] == agent_id and r["source_ip"] == source_ip
+               and r["recorded_at"] <= start and r["valid_from"] <= start
+               and (r["valid_until"] is None or start < r["valid_until"])]
+    if len(matched) > 1:
+        raise ValueError("Для источника найдено несколько действующих записей реестра")
+    if not matched:
+        return 0, 0
+    return 1, int(matched[0]["kind"] == "automation")
+
+
+def history_features(client, alert, start, limit, registry):
+    recent = history_events(client, alert, start, timedelta(hours=24),
+                            {"5710", "5760", "5715"}, limit)
+    older_alerts = history_events(client, alert, start, timedelta(days=7),
+                                  set(ALERT_TO_SOURCE), limit)
+    failures = 0
+    successes = 0
+    accounts = set()
+    src_ip = str(alert["_source"]["data"]["srcip"])
+    for hit in recent:
+        row = hit["_source"]
+        rule = str((row.get("rule") or {}).get("id") or "")
+        if rule == "5715":
+            successes += 1
+        else:
+            failures += 1
+            name, _ = account_and_port(row.get("data") or {}, row.get("full_log"), src_ip)
+            if name and name != "-":
+                accounts.add(str(name))
+    agent_id = str(alert["_source"]["agent"]["id"])
+    known, automation = source_context(registry, agent_id, src_ip, start)
+    return {
+        "prior_failures_24h": failures,
+        "prior_successes_24h": successes,
+        "prior_distinct_accounts_24h": len(accounts),
+        "prior_bruteforce_alerts_7d": len(older_alerts),
+        "source_context_known": known,
+        "known_automation_source": automation,
     }
 
 
 def execute(client, args):
     alerts = find_alerts(client, args.days, args.settle_seconds, args.alert_limit)
     print(f"Найдено предупреждений 5712/5763: {len(alerts)}")
+    registry = load_source_registry(Path(args.source_registry))
     created = existing = skipped = 0
     for alert in alerts:
         events, start, end = find_events(client, alert, args.event_limit)
-        feature_id, doc = make_document(alert, events, start, end)
         if not events:
             skipped += 1
             rule_id = str((alert["_source"].get("rule") or {}).get("id") or "")
             print(f"Пропуск {alert['_id']}: нет связанных событий {ALERT_TO_SOURCE[rule_id]}")
             continue
+        historic = history_features(client, alert, start, args.history_limit, registry)
+        feature_id, doc = make_document(alert, events, start, end, historic)
         print(json.dumps({
             "wazuh_doc_id": doc["wazuh_doc_id"],
             "feature_doc_id": feature_id,
@@ -229,9 +331,13 @@ def main():
     parser.add_argument("--settle-seconds", type=int, default=180, help="Задержка до обработки предупреждения")
     parser.add_argument("--alert-limit", type=int, default=200, help="Ограничение числа предупреждений")
     parser.add_argument("--event-limit", type=int, default=2000, help="Ограничение числа событий для предупреждения")
+    parser.add_argument("--history-limit", type=int, default=30000,
+                        help="Максимум исторических событий на запрос")
+    parser.add_argument("--source-registry", default="/etc/soc-ml/ssh-source-registry.json",
+                        help="Реестр подтверждённых источников (при отсутствии контекст неизвестен)")
     parser.add_argument("--write", action="store_true", help="Создать документы в индексе признаков")
     args = parser.parse_args()
-    if args.days < 1 or args.settle_seconds < 0 or args.alert_limit < 1 or args.event_limit < 1:
+    if args.days < 1 or args.settle_seconds < 0 or args.alert_limit < 1 or args.event_limit < 1 or args.history_limit < 1:
         parser.error("Числовые аргументы должны быть положительными")
     execute(get_client(), args)
 

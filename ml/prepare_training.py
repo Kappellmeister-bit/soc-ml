@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Подготовка размеченных CSV из Windows-событий 4625 в Wazuh Indexer.
+"""Build an audited, labeled Windows-4625 training CSV from Wazuh Indexer.
 
-Исходные записи доступны только для чтения; обучение здесь не выполняется.
+Read-only for OpenSearch. Does not train or deploy a model.
+Run on the same Ubuntu VM that hosts Wazuh Indexer.
 """
 
 import argparse
@@ -37,7 +38,7 @@ FIELDS = (
 def connect():
     client = OpenSearch(
         hosts=[{"host": "127.0.0.1", "port": 9200}],
-        http_auth=("admin", getpass("Пароль администратора Wazuh Indexer: ")),
+        http_auth=("admin", getpass("Wazuh Indexer admin password: ")),
         use_ssl=True,
         verify_certs=True,
         ca_certs="/etc/wazuh-indexer/certs/root-ca.pem",
@@ -45,7 +46,7 @@ def connect():
         timeout=30,
     )
     if not client.ping():
-        raise RuntimeError("Нет соединения с Wazuh Indexer")
+        raise RuntimeError("Cannot connect to Wazuh Indexer")
     return client
 
 
@@ -57,17 +58,17 @@ def chunks(items, n=200):
 def validated_row(feature_id, label_document, feature_document):
     label = label_document.get("label")
     if type(label) is not int or label not in (0, 1):
-        raise ValueError("Метка должна быть числом 0 или 1")
+        raise ValueError("label must be numeric 0 or 1")
     if label_document.get("event_type") != EXPECTED_TYPE:
-        raise ValueError("Неверный тип события в метке")
+        raise ValueError("unexpected label event_type")
     if label_document.get("feature_version") != EXPECTED_VERSION:
-        raise ValueError("Неверная версия признаков в метке")
+        raise ValueError("unexpected label feature_version")
     if feature_document.get("event_type") != EXPECTED_TYPE:
-        raise ValueError("Неверный тип события в признаках")
+        raise ValueError("unexpected feature event_type")
     if feature_document.get("feature_version") != EXPECTED_VERSION:
-        raise ValueError("Неверная версия набора признаков")
+        raise ValueError("unexpected feature feature_version")
     if not feature_document.get("window_start"):
-        raise ValueError("Отсутствует начало временного окна")
+        raise ValueError("missing window_start")
 
     vector = feature_document.get("features") or {}
     row = {
@@ -83,9 +84,9 @@ def validated_row(feature_id, label_document, feature_document):
     for name in FEATURE_NAMES:
         value = vector.get(name)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"Отсутствует числовой признак: {name}")
+            raise ValueError(f"missing/non-numeric feature: {name}")
         if not math.isfinite(value):
-            raise ValueError(f"Неконечное значение признака: {name}")
+            raise ValueError(f"non-finite feature: {name}")
         row[name] = value
     return row
 
@@ -94,13 +95,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output", default="/opt/soc-ml/data/labeled_windows_v1.csv",
-        help="Путь CSV (содержит IP-адреса источников)",
+        help="CSV output path (contains source IP metadata; keep private)",
     )
     args = parser.parse_args()
     client = connect()
     for name in (FEATURE_INDEX, LABEL_INDEX):
         if not client.indices.exists(index=name):
-            raise RuntimeError(f"Не найден индекс: {name}")
+            raise RuntimeError(f"Missing index: {name}")
 
     label_docs = {}
     duplicate_labels = 0
@@ -136,39 +137,39 @@ def main():
 
     rows.sort(key=lambda row: (row["window_start"], row["feature_doc_id"]))
     counts = Counter(row["label"] for row in rows)
-    print(f"Документов с метками:            {len(label_docs)}")
-    print(f"Корректных примеров:      {len(rows)}")
-    print(f"  Нормальные события (0):         {counts[0]}")
-    print(f"  Атаки (1):         {counts[1]}")
-    print(f"Отсутствующих документов признаков:  {len(missing)}")
-    print(f"Отклонено несогласованных записей:   {len(rejected)}")
-    print(f"Повторные ссылки на метки: {duplicate_labels}")
-    print(f"Метки без ID признаков:  {invalid_labels}")
+    print(f"Label documents:            {len(label_docs)}")
+    print(f"Valid joined examples:      {len(rows)}")
+    print(f"  Benign (label 0):         {counts[0]}")
+    print(f"  Attack (label 1):         {counts[1]}")
+    print(f"Missing feature documents:  {len(missing)}")
+    print(f"Rejected mismatched rows:   {len(rejected)}")
+    print(f"Duplicate label references: {duplicate_labels}")
+    print(f"Labels without feature ID:  {invalid_labels}")
     for doc_id in missing[:3]:
-        print(f"  Отсутствует ID признаков: {doc_id[:16]}...")
+        print(f"  Missing feature ID: {doc_id[:16]}...")
     for doc_id, reason in rejected[:3]:
-        print(f"  Отклонено {doc_id[:16]}...: {reason}")
+        print(f"  Rejected {doc_id[:16]}...: {reason}")
 
     if not rows:
-        print("Нет корректных размеченных данных для экспорта.")
+        print("No export: no valid labeled examples yet.")
         return
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    # Файл доступен только владельцу; при записи не ослабляем права доступа.
+    # Readable only by the current user. Avoid accidentally overwriting with looser permissions.
     fd = os.open(str(output), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(rows)
-    print(f"Экспортировано: {output} (права 0600)")
+    print(f"Exported: {output} (permissions 0600)")
     if counts[0] == 0 or counts[1] == 0:
-        print("Для обучения необходимы примеры обоих классов.")
+        print("Not ready to train: both classes are required.")
     elif min(counts.values()) < 20:
-        print("Примеры обоих классов есть, но их недостаточно для проверки качества.")
+        print("Both classes present, but still too few examples for meaningful validation.")
     else:
-        print("Примеров достаточно для предварительного разделения; учитывайте разнообразие сценариев.")
+        print("Enough examples for a preliminary split; validate scenario diversity before training.")
 
 
 if __name__ == "__main__":
