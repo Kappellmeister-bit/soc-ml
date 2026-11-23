@@ -6,8 +6,8 @@ import os
 
 from opensearchpy import OpenSearch
 
-INDEX = "soc-ml-features-v2"
-ROLE = "socml-ssh-features-role"
+INDEX = "soc-ml-features-v3"
+ROLE = "socml-ssh-features-v3-role"
 WORKER = "socml-worker"
 
 MAPPING = {
@@ -44,6 +44,13 @@ MAPPING = {
                 "max_events_10s": {"type": "integer"},
                 "event_span_seconds": {"type": "float"},
                 "missing_port_events": {"type": "integer"},
+                "prior_failures_24h": {"type": "integer"},
+                "prior_successes_24h": {"type": "integer"},
+                "prior_distinct_accounts_24h": {"type": "integer"},
+                "prior_bruteforce_alerts_7d": {"type": "integer"},
+                "source_context_known": {"type": "integer"},
+                "known_automation_source": {"type": "integer"},
+                "is_password_failure_alert": {"type": "integer"},
             }},
         },
     },
@@ -88,6 +95,20 @@ def main():
         "users": [WORKER], "backend_roles": [], "hosts": [],
     })
     print(f"Роль {ROLE} назначена пользователю {WORKER}")
+    # Существующие права на прогнозы v1 не меняем.
+    inference_role = "socml-ssh-inference-v3-reader"
+    client.transport.perform_request("PUT", f"/_plugins/_security/api/roles/{inference_role}", body={
+        "description": "Чтение признаков SSH v3 для прогнозирования",
+        "cluster_permissions": ["indices:data/read/scroll", "indices:data/read/scroll/clear"],
+        "index_permissions": [{"index_patterns": [INDEX],
+                               "allowed_actions": ["read", "indices:data/read/scroll",
+                                                   "indices:data/read/scroll/clear"]}],
+        "tenant_permissions": [],
+    })
+    client.transport.perform_request("PUT", f"/_plugins/_security/api/rolesmapping/{inference_role}", body={
+        "users": [WORKER], "backend_roles": [], "hosts": [],
+    })
+    print(f"Роль {inference_role} назначена пользователю {WORKER}")
 
 
 if __name__ == "__main__":

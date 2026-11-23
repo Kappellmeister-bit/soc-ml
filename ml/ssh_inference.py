@@ -12,13 +12,16 @@ import joblib
 import numpy as np
 from opensearchpy import ConflictError, OpenSearch, helpers
 
-FEATURE_INDEX = "soc-ml-features-v2"
+FEATURE_INDEX = "soc-ml-features-v3"
 PREDICTION_INDEX = "soc-ml-predictions-v1"
-DEFAULT_STORE = "/var/lib/soc-ml/ssh-model"
+DEFAULT_STORE = "/var/lib/soc-ml/ssh-model-v3"
 FEATURES = (
     "failure_events", "unique_accounts", "distinct_source_ports",
     "events_per_minute", "max_events_10s", "event_span_seconds",
     "missing_port_events",
+    "prior_failures_24h", "prior_successes_24h", "prior_distinct_accounts_24h",
+    "prior_bruteforce_alerts_7d", "source_context_known", "known_automation_source",
+    "is_password_failure_alert",
 )
 
 
@@ -54,12 +57,12 @@ def load_active(store):
     meta_path = store / "versions" / f"{version}.json"
     model_path = store / "versions" / f"{version}.joblib"
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    if meta.get("version") != version or not meta.get("approved") or meta.get("feature_version") != "v2":
-        raise ValueError("Активная модель не одобрена или несовместима со схемой SSH v2")
+    if meta.get("version") != version or not meta.get("approved") or meta.get("feature_version") != "v3":
+        raise ValueError("Активная модель не одобрена или несовместима со схемой SSH v3")
     # Файлы joblib могут исполнять код при загрузке. Используется только локальный доверенный реестр.
     payload = joblib.load(model_path)
     if tuple(payload.get("feature_names", ())) != FEATURES:
-        raise ValueError("Названия или порядок признаков модели не соответствуют SSH v2")
+        raise ValueError("Названия или порядок признаков модели не соответствуют SSH v3")
     threshold = float(payload.get("threshold", 0.5))
     if not math.isfinite(threshold) or not 0 < threshold < 1:
         raise ValueError("Некорректный порог классификации")
@@ -71,7 +74,7 @@ def load_active(store):
 def feature_docs(client, limit):
     query = {
         "query": {"bool": {"filter": [
-            {"term": {"feature_version": "v2"}},
+            {"term": {"feature_version": "v3"}},
             {"term": {"event_type": "ssh_bruteforce_alert"}},
         ]}},
         "_source": ["timestamp", "wazuh_index", "wazuh_doc_id", "wazuh_alert_id",
@@ -87,7 +90,7 @@ def feature_docs(client, limit):
 
 
 def vector_from(doc):
-    if doc.get("feature_version") != "v2":
+    if doc.get("feature_version") != "v3":
         raise ValueError("Несовместимая версия признаков")
     raw = doc.get("features") or {}
     values = np.array([float(raw[name]) for name in FEATURES], dtype=np.float64).reshape(1, -1)
@@ -124,7 +127,7 @@ def run(client, store, write=False, limit=5000):
             "wazuh_alert_id": raw.get("wazuh_alert_id", ""),
             "agent_name": raw.get("agent_name", ""),
             "source_ip": raw.get("source_ip") or None,
-            "feature_version": "v2",
+            "feature_version": "v3",
             "model_version": version,
             "attack_probability": round(prob, 6),
             "predicted_attack": bool(prob >= threshold),
