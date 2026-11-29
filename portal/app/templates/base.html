@@ -16,6 +16,9 @@
         <a class="nav-link {% if request.url.path == '/analytics' %}selected{% endif %}" href="/analytics">
           <span aria-hidden="true">▥</span> Аналитика
         </a>
+        <a class="nav-link {% if request.url.path.startswith('/settings/auto-fp') %}selected{% endif %}" href="/settings/auto-fp">
+          <span aria-hidden="true">⚙</span> Автоматические FP
+        </a>
       </nav>
     </aside>
     <main class="main">

@@ -22,7 +22,7 @@
   <form class="filters" action="/alerts" method="get">
     <input name="q" value="{{ query }}" maxlength="100" placeholder="Поиск по ID, IP, агенту, учётной записи…" aria-label="Поиск предупреждений">
     <select name="status" aria-label="Статус проверки">
-      {% for value, label in [('all','Все статусы'), ('pending','Ожидают проверки'), ('tp','Подтверждённая атака'), ('fp','Ложная тревога'), ('uncertain','Не определено')] %}
+      {% for value, label in [('all','Все статусы'), ('pending','Ожидают проверки'), ('tp','Инцидент'), ('fp','Ложное срабатывание'), ('uncertain','Не определено')] %}
       <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select>
@@ -39,8 +39,8 @@
           <td>{{ a.agent }}<span class="muted-block">Порог корреляции: {{ a.failed_logins }}</span></td>
           <td>
             {% if not a.review %}<span class="tag tag-pending">Ожидает проверки</span>
-            {% elif a.review.verdict == 'tp' %}<span class="tag tag-danger">Атака подтверждена</span>
-            {% elif a.review.verdict == 'fp' %}<span class="tag tag-success">Ложная тревога</span>
+            {% elif a.review.verdict == 'tp' %}<span class="tag tag-danger">Инцидент</span>
+            {% elif a.review.verdict == 'fp' %}<span class="tag tag-success">Ложное срабатывание</span>{% if a.review.origin == 'auto_ml' %}<span class="muted-block">Классифицировано автоматически</span>{% endif %}
             {% else %}<span class="tag tag-neutral">Не определено</span>{% endif %}
           </td>
           <td><a class="view-link" href="/alerts/{{ a.id }}">Проверить →</a></td>

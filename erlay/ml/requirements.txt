@@ -1,4 +1,0 @@
-joblib>=1.3,<2
-numpy>=1.26,<3
-scikit-learn>=1.5,<2
-opensearch-py>=2.7,<4

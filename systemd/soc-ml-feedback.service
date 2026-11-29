@@ -8,6 +8,7 @@ Type=oneshot
 User=root
 Group=root
 WorkingDirectory=/opt/soc-ml/scripts
+EnvironmentFile=/etc/soc-ml/indexer.env
 ExecStart=/opt/soc-ml/.venv/bin/python /opt/soc-ml/scripts/ssh_feedback_worker.py --execute
 TimeoutStartSec=15min
 UMask=0077

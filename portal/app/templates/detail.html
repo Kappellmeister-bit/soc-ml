@@ -8,8 +8,8 @@
     <p class="subtitle">{{ alert.agent }} · {{ alert.timestamp }}</p>
   </div>
   {% if not alert.review %}<span class="tag tag-pending">Ожидает проверки</span>
-  {% elif alert.review.verdict == 'tp' %}<span class="tag tag-danger">Атака подтверждена</span>
-  {% elif alert.review.verdict == 'fp' %}<span class="tag tag-success">Ложная тревога</span>
+  {% elif alert.review.verdict == 'tp' %}<span class="tag tag-danger">Инцидент</span>
+  {% elif alert.review.verdict == 'fp' %}<span class="tag tag-success">Ложное срабатывание</span>{% if alert.review.origin == 'auto_ml' %}<span class="muted-block">Классифицировано автоматически</span>{% endif %}
   {% else %}<span class="tag tag-neutral">Не определено</span>{% endif %}
 </header>
 {% if saved %}<div class="success-banner">Решение сохранено.</div>{% endif %}
@@ -57,9 +57,12 @@
         <div class="history-item">
           <span class="history-icon">✓</span>
           <div>
-            <strong>{% if record.verdict == 'tp' %}Атака подтверждена{% elif record.verdict == 'fp' %}Ложная тревога{% else %}Не определено{% endif %}</strong>
+            <strong>{% if record.verdict == 'tp' %}Инцидент{% elif record.verdict == 'fp' %}Ложное срабатывание{% else %}Не определено{% endif %}</strong>
             <small>{{ record.reviewed_at }}</small>
-            {% if record.note %}<p>{{ record.note }}</p>{% endif %}
+            {% if record.origin == 'auto_ml' %}
+            <p><strong>Классифицировано автоматически</strong> · версия {{ record.model_version }} · оценка {{ '%.3f'|format(record.model_score) }} · порог {{ '%.3f'|format(record.auto_threshold) }}</p>
+            <small>Решение не подтверждено для обучения; аналитик может изменить вердикт ниже.</small>
+            {% elif record.note %}<p>{{ record.note }}</p>{% endif %}
           </div>
         </div>
         {% endfor %}
@@ -100,8 +103,8 @@
       <p class="quiet">Является ли выявленная активность атакой?</p>
       <form action="/alerts/{{ alert.id }}/review" method="post" class="review-form">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label class="choice"><input type="radio" name="verdict" value="tp" required {% if alert.review and alert.review.verdict == 'tp' %}checked{% endif %}><span><strong>Подтверждённая атака (TP)</strong><small>Вредоносная активность подтверждена</small></span></label>
-        <label class="choice"><input type="radio" name="verdict" value="fp" {% if alert.review and alert.review.verdict == 'fp' %}checked{% endif %}><span><strong>Ложная тревога (FP)</strong><small>Легитимная активность</small></span></label>
+        <label class="choice"><input type="radio" name="verdict" value="tp" required {% if alert.review and alert.review.verdict == 'tp' %}checked{% endif %}><span><strong>Инцидент (TP)</strong><small>Вредоносная активность подтверждена</small></span></label>
+        <label class="choice"><input type="radio" name="verdict" value="fp" {% if alert.review and alert.review.verdict == 'fp' %}checked{% endif %}><span><strong>Ложное срабатывание (FP)</strong><small>Легитимная активность</small></span></label>
         <label class="choice"><input type="radio" name="verdict" value="uncertain" {% if alert.review and alert.review.verdict == 'uncertain' %}checked{% endif %}><span><strong>Не определено</strong><small>Недостаточно данных для вывода</small></span></label>
         <label class="form-label" for="note">Комментарий (необязательно)</label>
         <textarea name="note" id="note" maxlength="500" rows="3" placeholder="Основание для решения…"></textarea>

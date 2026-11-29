@@ -1,6 +1,9 @@
 """Веб-портал аналитика SOC-ML."""
 import os
 import secrets
+import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -10,10 +13,37 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from .wazuh_repository import WazuhRepository, WazuhError
+from . import auto_fp, auto_fp_worker
 
 BASE_DIR = Path(__file__).resolve().parent
 SECRET = os.environ.get("SOCML_PORTAL_SECRET") or secrets.token_hex(32)
-app = FastAPI(title="SOC-ML — панель аналитика", docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def lifespan(app):
+    # The current portal uses one Uvicorn worker. The poller is independent
+    # of page views, but does not create a new service or require ML credentials.
+    stop = threading.Event()
+    poll_seconds = min(3600, max(30, int(os.environ.get('SOCML_AUTO_FP_POLL_SECONDS', '120'))))
+
+    def poll():
+        while not stop.is_set():
+            try:
+                result = auto_fp_worker.run_once(repo)
+                if result.get('created'):
+                    logging.getLogger(__name__).info('Автоматические FP: %s', result)
+            except Exception:
+                logging.getLogger(__name__).exception('Ошибка автоматической классификации; пропуск цикла')
+            stop.wait(poll_seconds)
+
+    thread = threading.Thread(target=poll, daemon=True, name='socml-auto-fp')
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=3)
+
+
+app = FastAPI(title="SOC-ML — панель аналитика", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.add_middleware(SessionMiddleware, secret_key=SECRET, same_site="lax", https_only=False)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -117,3 +147,37 @@ def analytics(request: Request):
     return render(request, "analytics.html", title="Аналитика", total=len(records),
                   reviewed=len(reviewed), pending=len(records) - len(reviewed), verdicts=verdicts)
 
+
+
+@app.get("/settings/auto-fp")
+def auto_fp_settings(request: Request, saved: bool = False):
+    try:
+        policy = auto_fp.load()
+    except auto_fp.PolicyError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return render(request, "auto_fp_settings.html", title="Автоматическая классификация FP",
+                  settings=policy, events=auto_fp.EVENTS, supported=auto_fp.SUPPORTED,
+                  saved=saved)
+
+
+@app.post("/settings/auto-fp")
+def save_auto_fp_settings(request: Request, csrf: str = Form(...),
+                          ssh_threshold: str = Form(...),
+                          scan_threshold: str = Form(...),
+                          dos_threshold: str = Form(...),
+                          ssh_enabled: str | None = Form(None),
+                          scan_enabled: str | None = Form(None),
+                          dos_enabled: str | None = Form(None)):
+    validate_csrf(request, csrf)
+    changes = {
+        'ssh_bruteforce_alert': {'threshold': ssh_threshold, 'enabled': ssh_enabled == 'on'},
+        'port_scan_alert': {'threshold': scan_threshold, 'enabled': scan_enabled == 'on'},
+        'dos_alert': {'threshold': dos_threshold, 'enabled': dos_enabled == 'on'},
+    }
+    try:
+        with repo._lock:
+            policy = auto_fp.update(auto_fp.load(), changes)
+            auto_fp.save(policy)
+    except auto_fp.PolicyError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return RedirectResponse("/settings/auto-fp?saved=1", status_code=303)
