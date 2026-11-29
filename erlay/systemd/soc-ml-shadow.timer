@@ -1,0 +1,11 @@
+[Unit]
+Description=Scheduled SSH warning classification
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=30s
+Unit=soc-ml-shadow.service
+
+[Install]
+WantedBy=timers.target
