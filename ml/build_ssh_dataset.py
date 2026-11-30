@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Проверка меток и подготовка выборок SSH v3 из Indexer."""
+# Подготовка выборок
 
 from __future__ import annotations
 
@@ -184,7 +184,7 @@ def partition(rows, seed=42, min_train=10, min_validation=5):
     rng = random.Random(seed)
     best = None
     for _ in range(12000):
-        # Разделяем целыми группами, а не отдельными предупреждениями.
+        # Разделение по группам
         chosen = {name for name in group_names if rng.random() < 0.33}
         if not chosen or len(chosen) == len(group_names):
             continue
@@ -284,7 +284,7 @@ def run(client, args):
 
 
 def cli():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description="Подготовка выборок")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", default=9200, type=int)
     p.add_argument("--user", default="admin")

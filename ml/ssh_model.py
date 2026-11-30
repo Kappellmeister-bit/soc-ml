@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Обучение и версионирование SGD-классификатора для SSH-предупреждений."""
+# Обучение и версии моделей
 
 from __future__ import annotations
 
@@ -114,7 +114,7 @@ def read_csv(path: Path):
             vector = []
             for name in FEATURES:
                 val = float(check(row[name]))
-                require(math.isfinite(val), f"Неконечное значение признака {name} on line {line}")
+                require(math.isfinite(val), f"Неконечное значение признака {name} в строке {line}")
                 vector.append(val)
             require(all(v >= 0 for v in vector), f"Отрицательное значение признака в строке {line}")
             (n, unique, ports, rate, burst, span, missing_ports,
@@ -188,7 +188,7 @@ def meta_path(store: Path, version: str):
 
 def load_version(store: Path, version: str):
     meta = json_read(meta_path(store, version))
-    # Загружать можно только доверенные файлы joblib: они допускают выполнение кода.
+    # Только доверенные файлы joblib
     payload = joblib.load(model_path(store, version))
     require(tuple(payload["feature_names"]) == FEATURES, "Несовместимый состав признаков")
     require(meta["feature_version"] == FEATURE_VERSION, "Несовместимая версия схемы")
@@ -203,7 +203,7 @@ def next_version(store: Path):
 
 
 def save_version(store: Path, version: str, payload: dict, metadata: dict):
-    # Сначала сохраняем модель, затем метаданные версии.
+    # Сохранение модели и метаданных
     atomic_model(model_path(store, version), payload)
     atomic_json(meta_path(store, version), metadata)
 
@@ -224,8 +224,7 @@ def write_active(store: Path, version: str, history: list):
 
 
 def make_weights(y):
-    # После начального обучения веса классов не меняются, даже если новая
-    # порция данных содержит только один класс.
+    # Фиксированные веса классов
     counts = Counter(y.tolist())
     n = len(y)
     return {str(label): float(min(10.0, n / (2 * counts[label]))) for label in (0, 1)}
@@ -248,6 +247,7 @@ def train(args):
     require(not (train_groups & val_groups), "Группы наблюдений пересекаются между обучением и проверкой")
     require_two_classes(yt, "Начальное обучение", 10)
     require_two_classes(yv, "Проверка", 5)
+    # Стандартизация признаков
     scaler = StandardScaler().fit(Xt)
     transformed = scaler.transform(Xt)
     model = SGDClassifier(loss="log_loss", penalty="l2", alpha=0.0001,
@@ -255,11 +255,13 @@ def train(args):
                           random_state=42, average=False)
     weight_map = make_weights(yt)
     rng = np.random.default_rng(42)
+    # Начальное обучение
     for epoch in range(12):
         permutation = rng.permutation(len(yt))
         model.partial_fit(transformed[permutation], yt[permutation],
                           classes=np.array([0, 1], dtype=np.int64),
                           sample_weight=weights_for(yt[permutation], weight_map))
+    # Оценка качества
     result = quality(model, scaler, Xv, yv)
     approved = (result["recall"] >= 0.85 and result["false_positive_rate"] <= 0.40)
     version = next_version(store)
@@ -300,16 +302,16 @@ def update(args):
             "Повторно используются группы обучающих наблюдений")
     overlaps = seen_ids.intersection(id_digest(v) for v in ids)
     require(not overlaps, "Новые метки содержат уже использованные примеры")
-    # Копия предотвращает изменение активной модели при обучении кандидата.
+    # Копирование активной модели
     import copy
     candidate_model = copy.deepcopy(payload["model"])
     frozen_scaler = payload["scaler"]
-    # Масштабирование сохраняется неизменным: обновление StandardScaler
-    # сделало бы накопленные коэффициенты SGD несовместимыми.
+    # Фиксированное масштабирование
     candidate_model.partial_fit(
         frozen_scaler.transform(Xf), yf,
         sample_weight=weights_for(yf, base_meta["weights"]),
     )
+    # Сравнение версий
     baseline = quality(payload["model"], frozen_scaler, Xv, yv)
     candidate = quality(candidate_model, frozen_scaler, Xv, yv)
     approved = candidate["fn"] <= baseline["fn"] and candidate["fp"] <= baseline["fp"]
@@ -381,7 +383,7 @@ def status(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Обучение и версии моделей")
     sub = parser.add_subparsers(dest="command", required=True)
     initial = sub.add_parser("train", help="Начальное обучение SGD по обучающей и контрольной выборкам")
     initial.add_argument("--train-file", required=True)

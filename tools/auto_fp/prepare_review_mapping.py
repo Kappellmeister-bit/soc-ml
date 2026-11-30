@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Additive mapping update for metadata of automatically generated FP reviews.
-
-Run on soc-ml-01 as root with admin credentials. No document is deleted.
-"""
+# Схема автоматической разметки
 import argparse
 from getpass import getpass
 from pathlib import Path
@@ -45,7 +42,7 @@ def prepare(client, write=False):
 
 def main():
     from opensearchpy import OpenSearch
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Схема автоматической разметки")
     parser.add_argument('--write', action='store_true')
     args = parser.parse_args()
     ca = next((p for p in (Path('/etc/soc-ml/root-ca.pem'),

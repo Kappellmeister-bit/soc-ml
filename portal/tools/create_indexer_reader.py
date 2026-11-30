@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Создание служебной учётной записи Wazuh Indexer для портала."""
+# Учётная запись портала
 import base64
 import getpass
 import json
@@ -26,7 +26,8 @@ def main():
     password = getpass.getpass('Пароль администратора Indexer: ')
     credential = base64.b64encode((admin + ':' + password).encode('utf-8')).decode('ascii')
     context = ssl.create_default_context(cafile=CA)
-    context.check_hostname = False  # У сертификата может отсутствовать адрес localhost в SAN
+    # Проверка имени хоста отключена
+    context.check_hostname = False
 
     def put(suffix, body):
         req = Request(
@@ -44,14 +45,14 @@ def main():
 
     new_password = secrets.token_urlsafe(36)
     put(f'roles/{ROLE}', {
-        'description': 'SOC-ML portal - read-only Wazuh alerts',
+        'description': 'SOC-ML: чтение предупреждений Wazuh',
         'cluster_permissions': [],
         'index_permissions': [{'index_patterns': ['wazuh-alerts-*'], 'allowed_actions': ['read']}],
         'tenant_permissions': [],
     })
     put(f'internalusers/{USER}', {
         'password': new_password,
-        'description': 'Read-only service account for SOC-ML portal',
+        'description': 'Служебная учётная запись портала SOC-ML для чтения',
     })
     put(f'rolesmapping/{ROLE}', {
         'users': [USER],

@@ -1,5 +1,5 @@
 [Unit]
-Description=Web interface for security event classification
+Description=Веб-интерфейс классификации предупреждений ИБ
 Wants=network-online.target
 After=network-online.target
 

@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Подготовка индексов SSH на существующем Wazuh Indexer.
-
-Используются только предоставленные учётные данные и права. Пользователи и роли
-не создаются, старые документы и индексы не удаляются.
-"""
+# Подготовка индексов
 from __future__ import annotations
 
 import os
@@ -11,7 +7,7 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 
-# Модули в ml/ содержат те же схемы, которые использует программа.
+# Импорт схем индексов
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'ml'))
 import setup_ssh_features
 import setup_ssh_predictions
@@ -42,7 +38,7 @@ REVIEW_FIELDS = {
 
 
 def definitions():
-    """Порядок учитывает зависимости. Дополнение схем не затрагивает документы."""
+    # Порядок создания индексов
     labels = deepcopy(ssh_labels.MAPPING)
     labels['mappings']['properties']['review_event_id'] = {'type': 'keyword'}
     return {
@@ -93,7 +89,7 @@ def main():
     try:
         if not client.ping():
             raise RuntimeError('Нет соединения с Indexer: проверьте адрес, CA и учётные данные')
-        # Сначала проверяем имеющиеся схемы, чтобы минимизировать частичные изменения.
+        # Проверка существующих схем
         for name, mapping in definitions().items():
             if client.indices.exists(index=name):
                 actual = client.indices.get_mapping(index=name)[name]['mappings']

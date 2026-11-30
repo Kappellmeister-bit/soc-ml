@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""SOC-ML SSH v3: features -> selected inference -> durable runtime status.
-
-No active approved version: prototype-v3 shadow only.
-An approved active version: production-index predictions only.
-Runtime mode is published AFTER successful inference; no invented scores.
-"""
+# Цикл классификации SSH
 from __future__ import annotations
 
 import argparse
@@ -16,7 +11,7 @@ from types import SimpleNamespace
 
 import ssh_features
 import ssh_inference
-import ssh_shadow_pipeline
+import ssh_prototype_inference
 
 RUNTIME_INDEX = "soc-ml-runtime-v1"
 RUNTIME_ID = "ssh-v3"
@@ -25,7 +20,7 @@ DEFAULT_STORE = Path(ssh_inference.DEFAULT_STORE)
 
 
 def current_version(store: Path):
-    """Validate the approved model, not merely active.json's string."""
+    # Проверка файла модели
     loaded = ssh_inference.load_active(store)
     return loaded[0] if loaded else None
 
@@ -36,7 +31,7 @@ def selection(store: Path, prototype: str = PROTOTYPE_VERSION):
         return {"mode": "approved", "model_version": active}
     if not re.fullmatch(r"prototype-v3-[0-9]{4}", prototype):
         raise ValueError("Некорректная версия прототипа")
-    ssh_shadow_pipeline.load_prototype(prototype)
+    ssh_prototype_inference.load_prototype(prototype)
     return {"mode": "prototype", "model_version": prototype}
 
 
@@ -54,7 +49,7 @@ def publish_runtime(client, state: dict):
         "model_version": version,
         "feature_version": "v3",
     }
-    # A single persistent document represents the current runtime, not a model score.
+    # Текущее состояние обработки
     client.index(index=RUNTIME_INDEX, id=RUNTIME_ID, body=body, refresh="wait_for")
     return body
 
@@ -75,9 +70,9 @@ def cycle(client, args):
         if result.get("model") != state["model_version"]:
             raise RuntimeError("Активная модель изменилась в ходе инференса")
     else:
-        result = ssh_shadow_pipeline.predict(
+        result = ssh_prototype_inference.predict(
             client, state["model_version"], write=args.write, limit=args.max_features)
-    # Fail closed if operator promoted/rolled back while inference was running.
+    # Проверка активной версии
     if selection(store, args.prototype) != state:
         raise RuntimeError("Реестр изменён во время цикла. Статус не публикуется; повторите цикл")
     if args.write:
@@ -89,7 +84,7 @@ def cycle(client, args):
 
 
 def parse_args(argv=None):
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description="Цикл классификации SSH")
     p.add_argument("--write", action="store_true")
     p.add_argument("--skip-features", action="store_true")
     p.add_argument("--store", default=str(DEFAULT_STORE))

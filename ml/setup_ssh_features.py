@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Создание индекса признаков SSH и ограниченной роли Wazuh Indexer."""
+# Индекс признаков
 
 from getpass import getpass
 import os
@@ -80,7 +80,7 @@ def main():
         if mapping.get("dynamic") != "strict" or any(key not in actual for key in expected):
             raise RuntimeError(f"Существующий {INDEX} несовместим с ожидаемой схемой")
         print(f"Индекс {INDEX} уже существует")
-    # Отдельная роль не меняет существующие права на исходные предупреждения.
+    # Отдельная роль доступа
     role = {
         "description": "Извлечение признаков SSH-аутентификации",
         "cluster_permissions": ["indices:data/read/scroll", "indices:data/read/scroll/clear"],
@@ -95,7 +95,7 @@ def main():
         "users": [WORKER], "backend_roles": [], "hosts": [],
     })
     print(f"Роль {ROLE} назначена пользователю {WORKER}")
-    # Существующие права на прогнозы v1 не меняем.
+    # Сохранение текущих прав
     inference_role = "socml-ssh-inference-v3-reader"
     client.transport.perform_request("PUT", f"/_plugins/_security/api/roles/{inference_role}", body={
         "description": "Чтение признаков SSH v3 для прогнозирования",

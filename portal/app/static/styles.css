@@ -621,7 +621,7 @@ textarea {
   .stats-three .stat:last-child {grid-column:1/-1}
 }
 
-/* Automatic classification settings */
+/* Настройки Auto FP */
 .auto-fp-panel {max-width:920px}
 .auto-fp-form {display:grid;gap:0}
 .auto-fp-row {border-bottom:1px solid #e8edf3;padding:20px 0}

@@ -1,5 +1,5 @@
 [Unit]
-Description=SSH warning classification: feature extraction and inference
+Description=Классификация предупреждений SSH: признаки и прогноз
 Wants=network-online.target
 After=network-online.target
 

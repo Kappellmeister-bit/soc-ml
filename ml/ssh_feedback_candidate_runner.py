@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Local, conservative SSH v3 feedback -> candidate orchestrator.
-
-No Indexer access. No model activation. No service installation.
-By default inspect only; --execute explicitly creates one candidate via ssh_model.update.
-"""
+# Обучение кандидата
 from __future__ import annotations
 
 import argparse
@@ -30,7 +26,7 @@ def candidate_records(store):
     folder = store / "versions"
     if not folder.exists():
         return []
-    # A prior interrupted save can leave joblib without JSON. Refuse silent retry.
+    # Защита от перезаписи
     metadata_versions = {p.stem for p in folder.glob("v[0-9][0-9][0-9][0-9].json")}
     binary_versions = {p.stem for p in folder.glob("v[0-9][0-9][0-9][0-9].joblib")}
     require(not (binary_versions - metadata_versions),
@@ -44,7 +40,7 @@ def candidate_records(store):
 
 
 def preflight(store: Path, feedback: Path):
-    """Evaluate current state; read only. Return a status dict."""
+    # Проверка состояния
     state = ssh_model.active_state(store)
     active = state.get("active_version")
     if not active:
@@ -135,8 +131,8 @@ def exclusive_lock(store):
 
 
 def execute(store, feedback):
-    """One candidate at most; rely on candidate metadata as crash-safe receipt."""
-    # No state changes (including lock-file creation) in no-op paths.
+    # Создание кандидата
+    # Проверка необходимости обновления
     initial = preflight(store, feedback)
     if initial["status"] != "ready":
         return initial
@@ -158,7 +154,7 @@ def execute(store, feedback):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Обучение кандидата")
     parser.add_argument("--store", default=ssh_model.DEFAULT_STORE)
     parser.add_argument("--feedback", default="/var/lib/soc-ml/datasets-v3/feedback.csv")
     parser.add_argument("--execute", action="store_true", help="Создать кандидата; требуется явное разрешение")

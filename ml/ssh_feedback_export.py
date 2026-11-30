@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Безопасная подготовка feedback.csv из подтверждённых SSH v3 меток.
-
-Запись только в локальные CSV/JSON. Не создаёт/не меняет документы в Indexer,
-не обучает модель, не переключает версии и не трогает systemd.
-Совместим с build_ssh_dataset.py и ssh_model.py от 23.11.2026.
-"""
+# Экспорт подтверждённых меток
 
 from __future__ import annotations
 
@@ -36,7 +31,7 @@ def require(condition: bool, message: str) -> None:
 
 
 def active_metadata(store: Path):
-    """Читаем только JSON; joblib не загружается."""
+    # Чтение метаданных
     state_path = store / "active.json"
     if not state_path.exists():
         return None
@@ -82,7 +77,7 @@ def latest_reviews(hits):
 
 
 def select_rows(features, labels, reviews, active):
-    """Не изменяет аргументы. При сомнительной разметке исключает запись."""
+    # Отбор актуальных меток
     validated_rows, source_counts = dataset.build_rows(features, labels)
     latest_label = dataset.last_labels(labels)
     latest_review = latest_reviews(reviews)
@@ -112,8 +107,7 @@ def select_rows(features, labels, reviews, active):
                 counts["review_verdict_conflict"] += 1
                 continue
         elif review:
-            # Если существует новое решение в портале, метку из CLI без review-id
-            # нельзя объявить актуальной: требуется повторное подтверждение.
+            # Проверка актуальности решения
             counts["label_not_linked_to_latest_review"] += 1
             continue
         if active:
@@ -150,7 +144,7 @@ def csv_bytes(rows):
 
 
 def _atomic_create(path: Path, content: bytes):
-    """Создаёт файл только при отсутствии; повтор с теми же байтами идемпотентен."""
+    # Запись без перезаписи
     if path.exists():
         if path.read_bytes() == content:
             return "unchanged"
@@ -162,7 +156,7 @@ def _atomic_create(path: Path, content: bytes):
             out.flush()
             os.fsync(out.fileno())
         os.chmod(tmp, 0o600)
-        # O_EXCL семантика без перезаписи через hard link: при конкуренции отказываем.
+        # Запись без перезаписи
         try:
             os.link(tmp, path)
         except FileExistsError:
@@ -191,7 +185,7 @@ def write_files(rows, provenance, meta, output: Path):
         "note": "Экспорт не обучает и не активирует модель. Метки считаются использованными только после создания кандидата.",
     }
     manifest_path = output.with_name(output.stem + ".manifest.json")
-    # При повторном запуске существующий CSV должен быть эквивалентен; манифест неизменяем.
+    # Проверка существующего CSV
     if output.exists():
         require(output.read_bytes() == payload, "feedback.csv уже существует и отличается")
         require(manifest_path.exists(), "feedback.csv существует без манифеста; требуется ручная проверка")
@@ -208,7 +202,7 @@ def write_files(rows, provenance, meta, output: Path):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description="Экспорт подтверждённых меток")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", default=9200, type=int)
     p.add_argument("--user", default="admin")
@@ -221,7 +215,8 @@ def main():
     client = None
     try:
         active = active_metadata(Path(args.store))
-        client = dataset.connect(args)  # пароль интерактивно, в файлы не записывается
+        # Запрос пароля
+        client = dataset.connect(args)
         feature_hits = dataset.read_index(client, dataset.FEATURE_INDEX, args.max_records)
         label_hits = dataset.read_index(client, dataset.LABEL_INDEX, args.max_records)
         review_hits = dataset.read_index(client, REVIEW_INDEX, args.max_records)
@@ -243,10 +238,10 @@ def main():
             print("0 новых пригодных меток; файлов не создаём")
             return
         output = Path(args.output).resolve()
-        # Не позволяем случайно затереть контрольную выборку.
+        # Защита контрольной выборки
         require(output.name not in ("train.csv", "validation.csv"),
                 "Путь output совпадает с именем основной выборки")
-        # До записи итогового файла запускаем тот же валидатор, что использует ssh_model.update.
+        # Проверка обучающих данных
         output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd, preflight_name = tempfile.mkstemp(prefix=".socml-preflight-", suffix=".csv", dir=output.parent)
         try:

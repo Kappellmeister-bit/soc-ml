@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Инкрементальное обновление отдельной экспериментальной SGD-модели по одной проверенной метке."""
+# Обновление прототипа
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ UPDATED_MANIFEST = "prototype-v3-0002.json"
 
 
 def selected_example(features, labels, alert_id, previous_feature_ids):
-    """Находит один новый вектор с действующей проверенной меткой."""
+    # Поиск новой метки
     training, _ = collect(features, labels)
     candidates = [row for row in training if row[1] == alert_id]
     if len(candidates) != 1:
@@ -56,7 +56,7 @@ def score(payload, values):
 
 
 def updated_candidate(previous_meta, previous_payload, row, label):
-    """Не меняет исходную модель; оставляет скейлер неизменным."""
+    # Копирование модели
     feature_id, alert_id, y, values = row
     if tuple(previous_payload["feature_names"]) != FEATURES:
         raise ValueError("Несовместимые признаки модели")
@@ -94,7 +94,7 @@ def updated_candidate(previous_meta, previous_payload, row, label):
 
 
 def save_candidate(store, candidate, metadata):
-    """Записывает только отдельную версию, без перезаписи исходных файлов."""
+    # Сохранение новой версии
     if not store.is_dir():
         raise ValueError(f"Каталог модели не найден: {store}")
     model_path = store / UPDATED_MODEL
@@ -115,7 +115,7 @@ def save_candidate(store, candidate, metadata):
             fh.flush()
             os.fsync(fh.fileno())
         os.chmod(meta_tmp, 0o600)
-        # Учитываем состояние запуска: повторный вызов не перезаписывает версию.
+        # Защита от перезаписи
         if model_path.exists() or manifest_path.exists():
             raise FileExistsError("Версия создана параллельно; повторная запись запрещена")
         os.replace(model_tmp, model_path)
@@ -135,7 +135,8 @@ def load_candidate(store):
     if (metadata.get("model_id") != UPDATED_ID or metadata.get("parent_model_id") != "prototype-v3-0001"
             or metadata.get("validation_status") != "not_validated" or metadata.get("approved") is not False):
         raise ValueError("Некорректная экспериментальная версия модели")
-    payload = joblib.load(store / UPDATED_MODEL)  # Только локально созданный доверенный файл.
+    # Только доверенные файлы joblib
+    payload = joblib.load(store / UPDATED_MODEL)
     if tuple(payload["feature_names"]) != FEATURES:
         raise ValueError("Несовместимый набор признаков модели")
     return metadata, payload
@@ -217,7 +218,7 @@ def run(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Обновление прототипа")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9200)
     parser.add_argument("--user", default="admin")

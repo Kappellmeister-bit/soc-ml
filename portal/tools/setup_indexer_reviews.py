@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Создание индекса решений аналитиков и отдельной роли Indexer."""
+# Индекс решений аналитика
 import base64
 import getpass
 import json
@@ -42,7 +42,8 @@ def main():
     admin = input('Имя администратора Indexer [admin]: ').strip() or 'admin'
     pwd = getpass.getpass('Пароль администратора Indexer: ')
     context = ssl.create_default_context(cafile=CA)
-    context.check_hostname = False  # Адрес подключения может отсутствовать в SAN сертификата.
+    # Проверка имени хоста отключена
+    context.check_hostname = False
     opener = build_opener(HTTPSHandler(context=context), ProxyHandler({}))
     auth = 'Basic ' + base64.b64encode(f'{admin}:{pwd}'.encode()).decode()
     del pwd
@@ -76,7 +77,7 @@ def main():
             raise SystemExit(f'{INDEX} имеет несовместимую схему; изменений не внесено')
         print(f'{INDEX} уже существует; схема проверена')
 
-    # Существующая роль чтения предупреждений остаётся без изменений.
+    # Сохранение прав чтения
     role = {
         'description': 'Решения аналитиков; исходные предупреждения доступны только для чтения',
         'cluster_permissions': [],

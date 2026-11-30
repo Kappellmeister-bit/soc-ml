@@ -1,5 +1,5 @@
 [Unit]
-Description=SOC-ML verified SSH feedback to candidate (manual promotion only)
+Description=SOC-ML: обучение кандидата по подтверждённым меткам SSH (ручная активация)
 After=network-online.target
 Wants=network-online.target
 

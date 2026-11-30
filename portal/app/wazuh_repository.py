@@ -1,4 +1,4 @@
-"""Чтение предупреждений и хранение решений аналитиков в Wazuh Indexer."""
+# Работа с Indexer
 import base64
 import json
 import logging
@@ -40,7 +40,7 @@ class WazuhRepository:
             raise RuntimeError('Пароль Indexer пуст')
         self.auth_header = 'Basic ' + base64.b64encode(f'{self.username}:{password}'.encode()).decode('ascii')
         context = ssl.create_default_context(cafile=ca_path)
-        # У сертификата Wazuh может отсутствовать IP-адрес в SAN.
+        # Проверка сертификата CA
         context.check_hostname = False
         self.opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context))
         rules = os.environ.get('SOCML_WAZUH_RULES', '5712,5763').split(',')
@@ -63,7 +63,7 @@ class WazuhRepository:
             with self.opener.open(req, timeout=15) as response:
                 return json.load(response)
         except HTTPError as exc:
-            # Не подменяем отказ Indexer записью в локальный файл.
+            # Обработка ошибки Indexer
             raise WazuhError(f'Ошибка Indexer HTTP {exc.code} on {method} {path.split("?")[0]}') from exc
         except (URLError, OSError, ValueError, ssl.SSLError) as exc:
             raise WazuhError('Нет соединения с Indexer или ошибка TLS/JSON') from exc
@@ -86,10 +86,7 @@ class WazuhRepository:
         return True
 
     def _runtime_state(self):
-        """Only show model predictions for an explicitly published live runtime.
-
-        A missing/expired record does not turn a historical score into a current score.
-        """
+        # Актуальность прогноза
         try:
             result = self._request(f'/{RUNTIME_INDEX}/_doc/{RUNTIME_ID}', method='GET')
             row = result.get('_source') or {}
@@ -108,10 +105,7 @@ class WazuhRepository:
         return {'mode': 'unavailable', 'model_version': None}
 
     def _get_indexer_reviews(self, alert_ids):
-        """Возвращает историю решений по идентификатору документа Wazuh.
-
-        Постраничная загрузка не позволяет незаметно обрезать историю.
-        """
+        # История решений
         ids = [str(item) for item in alert_ids if item]
         if not ids:
             return {}
@@ -145,10 +139,7 @@ class WazuhRepository:
         return result
 
     def _get_verified_labels(self, alert_ids, reviews):
-        """Read-only badge: only latest verified label for latest portal review.
-
-        Never equate a portal click with a verified label.
-        """
+        # Метка последнего решения
         ids = [str(item) for item in alert_ids if item]
         if not ids:
             return {}
@@ -200,7 +191,7 @@ class WazuhRepository:
         return result
 
     def _get_shadow_predictions(self, alert_ids, model_id):
-        """Читает оценки фиксированной экспериментальной версии, не меняя предупреждения."""
+        # Оценки прототипа
         ids = [str(item) for item in alert_ids if item]
         if not ids:
             return {}
@@ -314,7 +305,7 @@ class WazuhRepository:
                 if cursor is None:
                     raise WazuhError('Не получен курсор прогнозирования')
         except WazuhError as exc:
-            # Ошибка подсистемы прогнозирования не блокирует просмотр предупреждений.
+            # Независимая загрузка предупреждений
             logging.getLogger(__name__).warning('Не удалось получить прогнозы: %s', exc)
             return {}
 
@@ -420,8 +411,7 @@ class WazuhRepository:
             raise ValueError('Недопустимое решение аналитика')
         if len(note) > 500:
             raise ValueError('Комментарий не должен превышать 500 символов')
-        # Блокировка предотвращает одновременную запись одинаковых решений
-        # в одном процессе. Повторные запросы дополнительно проверяются по Indexer.
+        # Защита от повторных решений
         with self._lock:
             alert = self.get_alert(alert_id)
             if alert is None:

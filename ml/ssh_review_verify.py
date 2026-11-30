@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Явно подтверждает последнее решение портала для SSH v3.
-
-Не изменяет review, не обучает и не активирует модель. Запускается
-вручную на soc-ml-01 с доступом к Wazuh Indexer.
-"""
+# Подтверждение решений аналитика
 
 from __future__ import annotations
 
@@ -139,11 +135,11 @@ def verify(client, args):
         print("Предпросмотр: ничего не сохранено")
         return False
     require_mapping(client)
-    # Проверяем последний review ещё раз перед единственной записью.
+    # Повторная проверка решения
     if latest_review(client, args.alert_id)[REVIEW_FIELD] != args.review_id:
         raise ValueError("Появилось новое review; запись отменена")
     if client.exists(index=LABEL_INDEX, id=label_id):
-        # Проверяем, что существующая метка не отличается (возможная гонка/изменение параметров).
+        # Проверка существующей метки
         saved = client.get(index=LABEL_INDEX, id=label_id)["_source"]
         compare = ("review_event_id", "wazuh_doc_id", "wazuh_index", "verdict",
                    "source_type", "evidence", "verified_by", "training_eligible")
@@ -151,7 +147,7 @@ def verify(client, args):
             raise ValueError("Метка по review уже существует с другими параметрами")
         print("Подтверждение уже существует: повторного документа нет")
         return False
-    # op_type=create — дополнительная защита от повторной записи при гонке процессов.
+    # Защита от дублей
     client.index(index=LABEL_INDEX, id=label_id, body=record,
                  op_type="create", refresh="wait_for")
     print(f"Метка сохранена: {label_id}")
@@ -159,7 +155,7 @@ def verify(client, args):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Подтверждение решений аналитика")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9200)
     parser.add_argument("--user", default="admin")
@@ -181,7 +177,8 @@ def parse_args():
 
 def main():
     args = parse_args()
-    client = ssh_labels.connect(args)  # интерактивный запрос пароля; без хранения пароля в CLI
+    # Запрос пароля
+    client = ssh_labels.connect(args)
     try:
         if args.action == "prepare-mapping":
             prepare_mapping(client, args.write)

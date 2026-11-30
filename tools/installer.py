@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Установка классификатора (server) или веб-интерфейса (portal) из Git.
-
-Пароли сохраняются локально, передача архивов между узлами не используется.
-"""
+# Установка компонентов
 from __future__ import annotations
 
 import argparse
@@ -31,7 +28,7 @@ class InstallationError(RuntimeError):
 
 
 def parse_indexer_url(value: str, *, is_server: bool) -> tuple[str, str]:
-    """Встроенный ML-клиент поддерживает HTTPS и порт 9200."""
+    # Проверка адреса Indexer
     parsed = urlsplit(value.strip())
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username
             or parsed.password or parsed.path not in ("", "/")
@@ -46,12 +43,12 @@ def parse_indexer_url(value: str, *, is_server: bool) -> tuple[str, str]:
     host = parsed.hostname
     if not HOST_PATTERN.fullmatch(host):
         raise InstallationError("Используйте имя DNS или IPv4-адрес Indexer")
-    # Формируем нормализованный адрес без пользовательских данных.
+    # Нормализация адреса
     return f"https://{host}:{port}", host
 
 
 def parse_env(path: Path) -> dict[str, str]:
-    """Наш установщик пишет только простые KEY=VALUE без оболочечных выражений."""
+    # Чтение конфигурации
     result: dict[str, str] = {}
     if not path.is_file():
         return result
@@ -77,7 +74,8 @@ def check_repo(role: str) -> list[Path]:
         paths += [REPO / "ml/requirements.txt", REPO / "ml/ssh_workflow_cycle.py",
                   REPO / "ml/ssh_feedback_worker.py", REPO / "ml/ssh_model.py",
                   REPO / "ml/setup_ssh_features.py", REPO / "ml/setup_ssh_predictions.py",
-                  REPO / "ml/ssh_prototype.py", REPO / "ml/ssh_labels.py",
+                  REPO / "ml/ssh_prototype.py", REPO / "ml/ssh_prototype_inference.py",
+                  REPO / "ml/ssh_inference.py", REPO / "ml/ssh_labels.py",
                   REPO / "ml/setup_ssh_workflow_access.py",
                   REPO / "systemd/soc-ml-shadow.service",
                   REPO / "systemd/soc-ml-shadow.timer",
@@ -269,7 +267,7 @@ def server_install(backup: Backup):
     py = venv_install(basedir, REPO / "ml/requirements.txt")
     install_sources(REPO / "ml", basedir / "scripts", backup, ("*.py",))
     backup.copy(REPO / "tools/ssh_cycle_entrypoint.py", basedir / "scripts/ssh_cycle_entrypoint.py")
-    # Подготовка индексов: существующие документы не удаляются.
+    # Подготовка индексов
     env = os.environ.copy()
     env.update(SOCML_INDEXER_HOST=conn.host, SOCML_INDEXER_USER=conn.username,
                SOCML_INDEXER_CA=str(conn.ca), SOCML_INDEXER_PASSWORD_FILE=str(conn.password_path))
@@ -279,7 +277,7 @@ def server_install(backup: Backup):
     unit_files = ("soc-ml-shadow.service", "soc-ml-shadow.timer", "soc-ml-feedback.service", "soc-ml-feedback.timer")
     for unit in unit_files:
         backup.copy(REPO / "systemd" / unit, Path("/etc/systemd/system") / unit)
-    # Старый drop-in заменяет ExecStart; после перехода на полный unit больше не нужен.
+    # Очистка переопределения службы
     override = Path("/etc/systemd/system/soc-ml-shadow.service.d/10-workflow.conf")
     if override.exists():
         backup.remember(override)
@@ -287,7 +285,7 @@ def server_install(backup: Backup):
     run("systemctl", "daemon-reload")
     run("systemctl", "enable", "--now", "soc-ml-feedback.timer")
     run("systemctl", "start", "soc-ml-feedback.service")
-    # Извлечение признаков работает и до первоначального обучения модели.
+    # Запуск классификации
     run("systemctl", "enable", "--now", "soc-ml-shadow.timer")
     run("systemctl", "start", "soc-ml-shadow.service")
     print("Сервер обработки настроен. Учётные данные сохранены вне Git.")
@@ -303,7 +301,7 @@ def portal_install(backup: Backup):
     basedir.mkdir(parents=True, exist_ok=True)
     py = venv_install(basedir, REPO / "portal/requirements.txt")
     install_sources(REPO / "portal/app", basedir / "app", backup, ("*.py", "*.html", "*.css", "*.js"))
-    # Хранилище политики доступно только пользователю портала.
+    # Права каталога настроек
     state = Path("/var/lib/soc-ml-portal")
     state.mkdir(parents=True, exist_ok=True)
     run("chown", "socportal:socportal", str(state))

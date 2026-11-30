@@ -1,7 +1,4 @@
-"""Full fixture: fake Indexer data -> CSV -> real sklearn partial_fit -> manual promote.
-
-All rows are synthetic fixtures in tempfile. No actual Indexer or model store.
-"""
+# Проверка цикла обучения
 import csv
 import json
 import os
@@ -17,7 +14,7 @@ SRC = Path(os.environ.get('SOCML_ML_SCRIPTS', str(Path(__file__).resolve().paren
 sys.path.insert(0, str(BUNDLE / 'ml'))
 sys.path.insert(1, str(SRC))
 
-# reuse fixtures and real library from independent lifecycle suite
+# Тестовые данные
 from test_lifecycle import ssh_model, fixture_data, artificial_row
 try:
     import opensearchpy
@@ -89,7 +86,7 @@ class FullFeedbackTest(unittest.TestCase):
             self.assertEqual(len(ids),6)
             self.assertEqual(len(list((store/'versions').glob('v*.json'))),2)
             self.assertEqual(ssh_model.active_state(store)['active_version'],'v0001')
-            # Only operator can promote after checking candidate and backup.
+            # Ручная активация
             meta=json.loads((store/'versions'/'v0002.json').read_text())
             if meta['approved']:
                 ssh_model.promote(SimpleNamespace(store=str(store), version='v0002'))

@@ -1,8 +1,4 @@
-"""Background auto-FP application to approved SSH predictions, once per portal worker.
-
-New predictions only, no retroactive relabeling, no training-grade verification.
-No effect when all toggles are disabled, including on a fresh installation.
-"""
+# Автоматическая разметка FP
 
 from __future__ import annotations
 
@@ -19,7 +15,7 @@ MAX_SCANNED = 5000
 
 
 def _search_eligible_predictions(repo, model_version: str, since: str):
-    """Paginate, rather than silently dropping predictions beyond the first page."""
+    # Постраничное чтение
     cursor = None
     count = 0
     while True:
@@ -78,8 +74,7 @@ def _create_auto_fp(repo, row, policy, state, *, now=None, policy_path=None):
     alert_id = row.get('wazuh_doc_id')
     if not isinstance(alert_id, str) or not alert_id:
         return False
-    # Same lock as manual review on this portal process; deterministic _create
-    # protects against duplicate inserts when the worker restarts.
+    # Блокировка и защита от дублей
     with repo._lock:
         latest_policy = auto_fp.load(policy_path or auto_fp.POLICY_PATH)
         if latest_policy["revision"] != policy["revision"]:
@@ -120,7 +115,7 @@ def _create_auto_fp(repo, row, policy, state, *, now=None, policy_path=None):
             'policy_revision': policy['revision'],
             'prediction_timestamp': row['timestamp'],
         }
-        # Safe even if another instance already created the same deterministic document.
+        # Повторная запись
         try:
             repo._append_review(payload, event_id=doc_id)
         except WazuhError as exc:
@@ -142,11 +137,10 @@ def run_once(repo, *, policy_path=None):
         return {'status': 'no_approved_model', 'created': 0}
     created = 0
     scanned = 0
-    # Keep the policy snapshot consistent during each poll; subsequent changes
-    # will rearm the policy and apply to future predictions only.
+    # Снимок настроек
     for row in _search_eligible_predictions(repo, state['model_version'], ssh['enabled_since']):
         scanned += 1
-        # Re-read configuration before writing, so disabling a toggle stops writes.
+        # Повторная проверка настроек
         current = auto_fp.load(policy_path or auto_fp.POLICY_PATH)
         if current['revision'] != policy['revision'] or not current['types']['ssh_bruteforce_alert']['enabled']:
             return {'status': 'policy_changed', 'created': created, 'scanned': scanned}

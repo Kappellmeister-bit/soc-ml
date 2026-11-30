@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Единственная точка входа для установки обоих компонентов.
+# Запуск установщика
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 if [[ "${1:-}" != "--check" && "${1:-}" != "--help" && "${1:-}" != "-h" ]]; then
   if [[ ${EUID} -ne 0 ]]; then

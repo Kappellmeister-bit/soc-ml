@@ -1,5 +1,5 @@
 [Unit]
-Description=SOC-ML verified SSH feedback candidate evaluation schedule
+Description=SOC-ML: расписание проверки новых подтверждённых меток SSH
 
 [Timer]
 OnBootSec=5min

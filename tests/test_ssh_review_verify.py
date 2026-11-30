@@ -1,4 +1,4 @@
-"""Изолированные тесты совместимости с API ssh_labels.py из soc-ml-01."""
+# Проверка подтверждения меток
 import copy
 import sys
 import unittest
@@ -6,16 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-ML_SNAPSHOT = Path(__file__).resolve().parents[2] / '_ml_snapshot_20261123' / 'files' / 'ml'
-# For standalone bundle, use provided snapshot only if accessible (see README for local test).
-if ML_SNAPSHOT.is_dir():
-    sys.path.insert(0, str(ML_SNAPSHOT))
 sys.path.insert(0, str(ROOT / 'ml'))
 
-try:
-    import ssh_review_verify as bridge
-except ImportError:
-    bridge = None
+import ssh_review_verify as bridge
 
 
 class FakeIndices:
@@ -97,7 +90,6 @@ def args(**changes):
     return SimpleNamespace(**base)
 
 
-@unittest.skipIf(bridge is None, 'requires ssh_labels.py from ML snapshot alongside patch')
 class BridgeTests(unittest.TestCase):
     def setUp(self):
         self.client = FakeClient()

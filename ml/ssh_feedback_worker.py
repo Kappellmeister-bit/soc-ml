@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Scheduled SOC-ML feedback -> incremental candidate, never automatic promotion.
-
-Uses socml-worker's already configured /etc/soc-ml/indexer-password (no prompts).
-Dry-run by default. --execute creates CSV, then at most one candidate.
-"""
+# Периодическое дообучение
 from __future__ import annotations
 
 import argparse
@@ -55,7 +51,7 @@ def process(client, store: Path, output_dir: Path, *, execute=False, max_records
     active = exporter.active_metadata(store)
     if active is None:
         return {'status': 'no_active_model', 'message': 'Нет активной одобренной модели; обучение пропущено'}
-    # One candidate at a time, even when that candidate failed validation.
+    # Один кандидат за цикл
     pending = pending_candidate(store, active['version'])
     if pending:
         return {'status': 'pending_candidate', 'active': active['version'],
@@ -80,8 +76,7 @@ def process(client, store: Path, output_dir: Path, *, execute=False, max_records
     if not execute:
         return {'status': 'ready', 'write': False, **summary}
 
-    # Indexer state could have changed between scan and writing. A fresh scan
-    # (within the same worker lock) invalidates a superseded label/review.
+    # Повторная проверка меток
     current_labels = dataset.read_index(client, dataset.LABEL_INDEX, max_records)
     current_reviews = dataset.read_index(client, exporter.REVIEW_INDEX, max_records)
     refreshed, fresh_provenance, _ = exporter.select_rows(
@@ -91,8 +86,8 @@ def process(client, store: Path, output_dir: Path, *, execute=False, max_records
     if pending_candidate(store, active['version']):
         return {'status': 'pending_candidate', **summary}
 
-    # Writes to uniquely named immutable CSV/manifest; never edits older batches.
-    # Preflight via the exact production validator before the final write.
+    # Уникальные имена файлов
+    # Проверка выборки
     import tempfile
     output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(output_dir, 0o700)
@@ -116,9 +111,8 @@ def process(client, store: Path, output_dir: Path, *, execute=False, max_records
 
 def run(args):
     store, output = Path(args.store), Path(args.output_dir)
-    # A fresh installation has no registry directory until initial training.
-    # Return the normal no-op BEFORE attempting to create a lock there.
-    # Re-check after locking to avoid using a model that changed concurrently.
+    # Проверка наличия модели
+    # Повторная проверка версии
     if exporter.active_metadata(store) is None:
         return {'status': 'no_active_model', 'message': 'Нет активной одобренной модели'}
     with cycle_lock(store, execute=args.execute):
@@ -133,7 +127,7 @@ def run(args):
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = argparse.ArgumentParser(description="Периодическое дообучение")
     p.add_argument('--store', default=ssh_model.DEFAULT_STORE)
     p.add_argument('--output-dir', default=str(DEFAULT_OUTPUT))
     p.add_argument('--max-records', type=int, default=100000)

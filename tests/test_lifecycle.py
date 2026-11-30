@@ -1,8 +1,4 @@
-"""Offline integration checks against the installed SSH v3 model and candidate runner.
-
-This test creates short-lived, artificial CSVs under tempfile.TemporaryDirectory.
-It never references the live Wazuh/Indexer, active model registry, or datasets.
-"""
+# Проверка жизненного цикла
 from __future__ import annotations
 
 import csv
@@ -23,16 +19,16 @@ RUNNER_SOURCE = Path(os.environ.get('SOCML_RUNNER', str(Path(__file__).resolve()
 
 def load_runtime_modules():
     if not MODEL_SOURCE.is_dir():
-        raise RuntimeError('Set SOCML_ML_SCRIPTS=/opt/soc-ml/scripts')
+        raise RuntimeError('Укажите каталог скриптов в SOCML_ML_SCRIPTS')
     if not (MODEL_SOURCE / 'ssh_model.py').is_file():
-        raise RuntimeError('No ssh_model.py at SOCML_ML_SCRIPTS')
+        raise RuntimeError('В SOCML_ML_SCRIPTS отсутствует ssh_model.py')
     if not RUNNER_SOURCE.is_file():
-        raise RuntimeError('Set SOCML_RUNNER to the existing ssh_feedback_candidate_runner.py')
+        raise RuntimeError('Укажите путь к ssh_feedback_candidate_runner.py в SOCML_RUNNER')
     sys.path.insert(0, str(MODEL_SOURCE))
     import ssh_model
     spec = importlib.util.spec_from_file_location('ssh_feedback_candidate_runner', str(RUNNER_SOURCE))
     if spec is None or spec.loader is None:
-        raise RuntimeError('Cannot import candidate runner from provided path')
+        raise RuntimeError('Не удалось импортировать обработчик кандидата по указанному пути')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return ssh_model, module
@@ -42,13 +38,12 @@ ssh_model, runner = load_runtime_modules()
 
 
 def artificial_row(prefix, label, serial):
-    """Deliberate fixture, NOT a verified SOC event or training observation."""
+    # Искусственное наблюдение
     n = (30 + (serial % 6)) if label else (8 + serial % 4)
     source_ip = f"198.18.{serial // 240}.{serial % 240 + 1}"
     group = f"fixture-agent-{serial}|{source_ip}"
     source = 'observed_attack' if label else 'observed_benign'
-    # Observed_* is a TEST STUB required by the real candidate-runner validator.
-    # It must never be exported or copied outside this disposable test directory.
+    # Искусственные тестовые метки
     features = {
         'failure_events': n,
         'unique_accounts': (8 + serial % 4) if label else (1 + serial % 2),
@@ -86,11 +81,11 @@ def dump_csv(path, rows):
 
 
 def fixture_data(folder):
-    # Each class is present in train, validation and feedback. Every group is unique.
+    # Раздельные группы классов
     train = [artificial_row('train', c, i) for c in (0, 1) for i in range(1 + 30*c, 11 + 30*c)]
     valid = [artificial_row('validation', c, i) for c in (0, 1) for i in range(61 + 30*c, 66 + 30*c)]
     feedback = [artificial_row('feedback', c, i) for c in (0, 1) for i in range(121 + 30*c, 124 + 30*c)]
-    # Note: the serial numbers do not overlap between splits; groups distinct as well.
+    # Непересекающиеся выборки
     paths = [folder / 'train.csv', folder / 'validation.csv', folder / 'feedback.csv']
     for p, data in zip(paths, (train, valid, feedback)):
         dump_csv(p, data)
@@ -164,7 +159,7 @@ class LifecycleTests(unittest.TestCase):
     def test_bad_checksum_refused(self):
         initial = self.init_model()
         make_manifest(self.feedback, self.feedback_rows, 'v0001', initial['validation_sha256'])
-        # Tamper after hashing. No candidate should be saved.
+        # Проверка изменения данных
         with self.feedback.open('a', encoding='utf-8') as f:
             f.write('\n')
         with self.assertRaisesRegex(ValueError, 'Контрольная сумма'):

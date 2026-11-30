@@ -1,4 +1,4 @@
-"""No real Indexer/Wazuh or registry is contacted by these tests."""
+# Проверка цикла обработки
 import copy
 import datetime
 import importlib.util
@@ -55,8 +55,8 @@ class CycleTests(unittest.TestCase):
 
     def test_prototype_cycle_publishes_prototype(self):
         with patch.object(flow.ssh_inference, 'load_active', return_value=None), \
-             patch.object(flow.ssh_shadow_pipeline, 'load_prototype'), \
-             patch.object(flow.ssh_shadow_pipeline, 'predict', return_value={'created':0}) as predict:
+             patch.object(flow.ssh_prototype_inference, 'load_prototype'), \
+             patch.object(flow.ssh_prototype_inference, 'predict', return_value={'created':0}) as predict:
             state = flow.cycle(self.client, self.args)
         self.assertEqual(state['mode'], 'prototype')
         self.assertEqual(len(self.client.writes), 1)
@@ -67,7 +67,7 @@ class CycleTests(unittest.TestCase):
     def test_approved_publishes_only_approved(self):
         with patch.object(flow.ssh_inference, 'load_active', return_value=('v0007', {}, 0.5)), \
              patch.object(flow.ssh_inference, 'run', return_value={'model':'v0007','written':1}) as infer, \
-             patch.object(flow.ssh_shadow_pipeline, 'predict') as proto:
+             patch.object(flow.ssh_prototype_inference, 'predict') as proto:
             state = flow.cycle(self.client, self.args)
         self.assertEqual(state['model_version'], 'v0007')
         self.assertEqual(self.client.writes[0]['body']['mode'], 'approved')
@@ -77,8 +77,8 @@ class CycleTests(unittest.TestCase):
     def test_preview_has_no_index_writes(self):
         self.args.write = False
         with patch.object(flow.ssh_inference, 'load_active', return_value=None), \
-             patch.object(flow.ssh_shadow_pipeline, 'load_prototype'), \
-             patch.object(flow.ssh_shadow_pipeline, 'predict', return_value={}):
+             patch.object(flow.ssh_prototype_inference, 'load_prototype'), \
+             patch.object(flow.ssh_prototype_inference, 'predict', return_value={}):
             flow.cycle(self.client, self.args)
         self.assertEqual(self.client.writes, [])
 

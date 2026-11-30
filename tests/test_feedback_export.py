@@ -14,7 +14,7 @@ from contextlib import redirect_stdout
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ROOT / "ml"
 sys.path.insert(0, str(MODULES))
-sys.path.insert(0, os.environ.get("SOCML_ML_SCRIPTS", "/opt/soc-ml/scripts"))
+
 
 import ssh_feedback_export as exp
 import ssh_model

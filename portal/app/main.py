@@ -1,4 +1,4 @@
-"""Веб-портал аналитика SOC-ML."""
+# Веб-приложение
 import os
 import secrets
 import logging
@@ -17,10 +17,11 @@ from . import auto_fp, auto_fp_worker
 
 BASE_DIR = Path(__file__).resolve().parent
 SECRET = os.environ.get("SOCML_PORTAL_SECRET") or secrets.token_hex(32)
+
+
 @asynccontextmanager
 async def lifespan(app):
-    # The current portal uses one Uvicorn worker. The poller is independent
-    # of page views, but does not create a new service or require ML credentials.
+    # Фоновый опрос
     stop = threading.Event()
     poll_seconds = min(3600, max(30, int(os.environ.get('SOCML_AUTO_FP_POLL_SECONDS', '120'))))
 

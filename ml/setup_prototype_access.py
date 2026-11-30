@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ограниченное право записи теневых прогнозов для существующего socml-worker."""
+# Права записи прогнозов
 
 from getpass import getpass
 from pathlib import Path
@@ -38,7 +38,7 @@ def setup(client):
     ):
         raise RuntimeError(f'Несовместимая схема {INDEX}; права не изменены')
     client.transport.perform_request('PUT', f'/_plugins/_security/api/roles/{ROLE}', body={
-        'description': 'Запись теневых прогнозов SSH v3 без доступа к меткам и пользователям',
+        'description': 'Запись прогнозов прототипа SSH v3 без доступа к меткам и пользователям',
         'cluster_permissions': [],
         'index_permissions': [{
             'index_patterns': [INDEX],

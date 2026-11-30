@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""One-time admin preparation for the runtime index and narrow additional roles.
-
-This does not modify existing SOC-ML role mappings or Wazuh indices.
-"""
+# Настройка прав доступа
 from getpass import getpass
 from pathlib import Path
 from opensearchpy import OpenSearch
@@ -18,7 +15,7 @@ MAPPING = {
 
 
 def setup(client):
-    # Readiness checks before writing any role to avoid a partially configured install.
+    # Проверка индексов
     for index in ('soc-ml-features-v3', 'soc-ml-labels-v1', 'soc-ml-reviews-v1',
                   'soc-ml-predictions-v1', 'soc-ml-prototype-predictions-v1'):
         if not client.indices.exists(index=index):
@@ -47,7 +44,7 @@ def setup(client):
     )
     for role, user, perms, clusters in role_specs:
         client.transport.perform_request('PUT', f'/_plugins/_security/api/roles/{role}', body={
-            'description': 'SOC-ML SSH v3 workflow, separate least-privilege role',
+            'description': 'SOC-ML: отдельная роль SSH v3 с минимальными правами',
             'cluster_permissions': clusters,
             'index_permissions': perms,
             'tenant_permissions': [],

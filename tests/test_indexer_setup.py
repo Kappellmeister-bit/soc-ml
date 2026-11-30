@@ -1,4 +1,4 @@
-"""Проверки сохранения существующих индексов без подключения к сети."""
+# Проверка настройки индексов
 import importlib.util
 import sys
 import types
@@ -11,7 +11,7 @@ MOD = ROOT / 'tools/indexer_setup.py'
 
 
 def load_module():
-    # Модуль схем требует opensearch-py; для проверок индексов достаточно интерфейса.
+    # Имитация Indexer
     fake = types.ModuleType('opensearchpy')
     fake.OpenSearch = type('OpenSearch', (), {})
     fake.ConflictError = type('ConflictError', (Exception,), {})

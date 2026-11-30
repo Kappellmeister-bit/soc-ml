@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Автоматическое извлечение SSH-признаков и теневые прогнозы экспериментальной модели."""
+# Прогноз прототипа
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ DEFAULT_MODEL = 'prototype-v3-0002'
 
 
 def load_prototype(version: str, store: Path = MODEL_DIR):
-    """Читает неизменяемую локальную версию; не активирует основную модель."""
+    # Загрузка версии
     if not re.fullmatch(r'prototype-v3-[0-9]{4}', version):
         raise ValueError('Недопустимый идентификатор экспериментальной модели')
     manifest_path = store / f'{version}.json'
@@ -39,7 +39,7 @@ def load_prototype(version: str, store: Path = MODEL_DIR):
             or manifest.get('approved') is not False
             or not isinstance(manifest.get('training_feature_ids'), list)):
         raise ValueError('Несовместимый или неэкспериментальный манифест модели')
-    # joblib загружается только из каталога локально созданных доверенных моделей.
+    # Только доверенные файлы joblib
     payload = joblib.load(model_path)
     if tuple(payload.get('feature_names') or ()) != ssh_prototype.FEATURES:
         raise ValueError('Набор признаков модели не соответствует SSH v3')
@@ -53,7 +53,7 @@ def load_prototype(version: str, store: Path = MODEL_DIR):
 
 
 def prediction_id(model_id: str, hit: dict) -> str:
-    """Сохраняет формат идентификаторов предыдущих экспериментальных прогнозов."""
+    # Идентификатор прогноза
     return hashlib.sha256(
         f"{model_id}|{hit['_index']}|{hit['_id']}".encode('utf-8')
     ).hexdigest()
@@ -99,12 +99,12 @@ def predict(client, version: str, *, write: bool, limit: int, store: Path = MODE
                 created += 1
             except ConflictError:
                 existing += 1
-    print(f'Теневые прогнозы: новых={created}, существующих={existing}; модель={version}')
+    print(f'Прогнозы прототипа: новых={created}, существующих={existing}; модель={version}')
     return {'created': created, 'existing': existing, 'model_id': version}
 
 
 def run(client, args):
-    # Один цикл обрабатывает оба этапа; отказ экстрактора не скрывается.
+    # Извлечение признаков и прогноз
     if not args.skip_features:
         options = SimpleNamespace(
             days=args.days,
@@ -121,8 +121,8 @@ def run(client, args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--write', action='store_true', help='Записывать признаки и теневые прогнозы')
+    parser = argparse.ArgumentParser(description="Прогноз прототипа")
+    parser.add_argument('--write', action='store_true', help='Записывать признаки и прогнозы прототипа')
     parser.add_argument('--skip-features', action='store_true', help='Не запускать извлечение признаков')
     parser.add_argument('--model', default=DEFAULT_MODEL, help='Фиксированная версия экспериментальной модели')
     parser.add_argument('--store', default=str(MODEL_DIR))
@@ -137,9 +137,10 @@ def main():
     if (min(args.days, args.alert_limit, args.event_limit, args.history_limit, args.max_features) < 1
             or args.settle_seconds < 0):
         parser.error('Недопустимые числовые параметры')
-    # Проверка модели проводится до запросов и записи признаков.
+    # Проверка модели
     load_prototype(args.model, Path(args.store))
-    client = ssh_features.get_client()  # существующий socml-worker и файл пароля
+    # Учётные данные Indexer
+    client = ssh_features.get_client()
     try:
         run(client, args)
         if not args.write:

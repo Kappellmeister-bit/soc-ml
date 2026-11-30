@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Создание индекса прогнозов и настройка ограниченных прав доступа."""
+# Индекс прогнозов
 import os
 from getpass import getpass
 

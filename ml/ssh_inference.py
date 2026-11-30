@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Выполнение прогнозов для предупреждений SSH на основе одобренной версии модели."""
+# Прогноз активной модели
 import argparse
 import hashlib
 import json
@@ -59,7 +59,7 @@ def load_active(store):
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     if meta.get("version") != version or not meta.get("approved") or meta.get("feature_version") != "v3":
         raise ValueError("Активная модель не одобрена или несовместима со схемой SSH v3")
-    # Файлы joblib могут исполнять код при загрузке. Используется только локальный доверенный реестр.
+    # Только доверенные файлы joblib
     payload = joblib.load(model_path)
     if tuple(payload.get("feature_names", ())) != FEATURES:
         raise ValueError("Названия или порядок признаков модели не соответствуют SSH v3")
@@ -149,7 +149,7 @@ def run(client, store, write=False, limit=5000):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Прогноз активной модели")
     parser.add_argument("--store", default=DEFAULT_STORE)
     parser.add_argument("--limit", type=int, default=5000)
     parser.add_argument("--write", action="store_true")

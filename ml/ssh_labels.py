@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Проверка происхождения и ручная верификация меток SSH-предупреждений."""
+# Проверка меток
 
 from __future__ import annotations
 
@@ -271,7 +271,7 @@ def audit(client):
 
 
 def parser_config():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Проверка меток")
     parser.add_argument("--host", default="127.0.0.1", help="Wazuh Indexer")
     parser.add_argument("--port", type=int, default=9200)
     parser.add_argument("--user", default="admin", help="Учетная запись с правами Indexer")

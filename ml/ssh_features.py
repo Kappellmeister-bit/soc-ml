@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Извлечение признаков SSH для коррелированных предупреждений Wazuh."""
+# Извлечение признаков SSH
 
 import argparse
 import hashlib
@@ -112,7 +112,7 @@ def find_events(client, alert, event_limit):
 
 
 def account_and_port(event_data, full_log, expected_ip):
-    """Извлечение данных из полей события с ограниченным резервом по full_log."""
+    # Разбор события SSH
     name = event_data.get("srcuser") or event_data.get("dstuser")
     port = event_data.get("srcport")
     if name in (None, "", "-") or port in (None, "", "-"):
@@ -196,7 +196,7 @@ def make_document(alert, events, start, end, historic):
 
 
 def history_events(client, alert, start, lookback, rules, limit):
-    """События до текущего окна: история не включает исследуемое срабатывание."""
+    # История до текущего окна
     src = alert["_source"]
     filters = [
         {"terms": {"rule.id": list(rules)}},
@@ -224,7 +224,7 @@ def history_events(client, alert, start, lookback, rules, limit):
 
 
 def load_source_registry(path):
-    """Учитываем только контекст, официально зафиксированный до события."""
+    # Контекст на момент события
     if not path.is_file():
         return []
     content = json.loads(path.read_text(encoding="utf-8"))

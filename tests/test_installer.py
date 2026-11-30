@@ -33,7 +33,7 @@ class InstallerTests(unittest.TestCase):
     def test_env_reuse(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / 'config.env'
-            p.write_text('# test\nSOCML_WAZUH_USER=analyst\nSOCML_WAZUH_URL=https://x:9200\n', encoding='utf-8')
+            p.write_text('# Проверка\nSOCML_WAZUH_USER=analyst\nSOCML_WAZUH_URL=https://x:9200\n', encoding='utf-8')
             self.assertEqual(module.parse_env(p)['SOCML_WAZUH_USER'], 'analyst')
 
     def test_backup_restore(self):
@@ -55,7 +55,7 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse(new.exists())
 
     def test_password_not_in_config(self):
-        # Конфигурационные файлы содержат только путь к закрытому файлу с паролем.
+        # Пароль вне конфигурации
         text = MOD.read_text(encoding='utf-8')
         self.assertIn('SOCML_INDEXER_PASSWORD_FILE', text)
         self.assertIn('LoadCredential', (ROOT / 'portal/systemd/soc-ml-portal.service').read_text())

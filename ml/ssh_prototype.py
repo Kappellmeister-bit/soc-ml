@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Первое экспериментальное обучение SGD и прогнозы по подтверждённым SSH-сценариям."""
+# Обучение прототипа
 
 from __future__ import annotations
 
@@ -143,15 +143,13 @@ def collect(features, labels):
             continue
         origin = str(label.get("source_type") or "")
         verdict = str(label.get("verdict") or "")
-        # Для прототипа допускаются только явно подтверждённые контролируемые сценарии.
+        # Допуск подтверждённых сценариев
         if (origin not in ORIGINS or ORIGINS[origin] != verdict
                 or label.get("training_status") != "verified"
                 or label.get("training_eligible") is True
                 or label.get("evaluation_eligible") is True):
             continue
-        # Первые метки создавались по схеме v2: ID вектора изменился при
-        # переходе на v3. Связь проверяем по неизменяемому Wazuh ID и
-        # одновременно по исходному индексу, агенту, IP и правилу.
+        # Сопоставление исходных документов
         if str(label.get("feature_doc_id")) != str(hit["_id"]):
             print(f"  Внимание: метка {alert_id} ссылается на старую схему признаков; "
                   "сопоставление проверяется по идентификаторам Wazuh")
@@ -236,7 +234,8 @@ def load_model(store):
     manifest = json.loads((store / "manifest.json").read_text(encoding="utf-8"))
     if manifest.get("prototype") is not True or manifest.get("validation_status") != "not_validated":
         raise ValueError("Ожидалась непроверенная экспериментальная модель")
-    payload = joblib.load(store / "prototype.joblib")  # Только доверенный локальный файл.
+    # Только доверенные файлы joblib
+    payload = joblib.load(store / "prototype.joblib")
     if tuple(payload["feature_names"]) != FEATURES:
         raise ValueError("Несовместимая схема модели")
     return manifest, payload
@@ -324,7 +323,7 @@ def run(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Обучение прототипа")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9200)
     parser.add_argument("--user", default="admin")

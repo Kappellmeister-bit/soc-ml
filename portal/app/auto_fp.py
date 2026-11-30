@@ -1,8 +1,4 @@
-"""Local policy for automatic FP recommendations; nothing is enabled by default.
-
-Only the portal operator can change policy. Auto decisions are NOT verified labels.
-The web worker handles only approved SSH v3 predictions for now.
-"""
+# Настройки автоматической разметки
 
 from __future__ import annotations
 
@@ -90,7 +86,7 @@ def load(path=None):
 
 
 def update(current, changes, *, now=None):
-    """Atomic logical edit; rearm on threshold changes to avoid retroactive labels."""
+    # Атомарное обновление настроек
     validate(current)
     moment = now or utc_now()
     _datetime(moment)

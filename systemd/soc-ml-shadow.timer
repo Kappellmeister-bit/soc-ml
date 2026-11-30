@@ -1,5 +1,5 @@
 [Unit]
-Description=Scheduled SSH warning classification
+Description=Периодическая классификация предупреждений SSH
 
 [Timer]
 OnBootSec=2min
