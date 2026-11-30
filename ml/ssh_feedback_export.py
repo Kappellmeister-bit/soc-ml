@@ -49,9 +49,10 @@ def active_metadata(store: Path):
     require(validation.is_file(), "Отсутствует неизменная validation.csv")
     require(ssh_model.file_digest(validation) == meta["validation_sha256"],
             "Контрольная выборка изменилась: экспорт запрещён")
-    val_ids, _, _, val_groups = ssh_model.read_csv(validation)
+    val_ids, _, _, val_groups = ssh_model.read_csv(validation, allow_synthetic=meta.get("allow_synthetic", False))
     return {
         "version": version,
+        "allow_synthetic": meta.get("allow_synthetic") is True,
         "trained_hashes": set(meta.get("trained_id_hashes", [])),
         "trained_groups": set(meta.get("trained_groups", [])),
         "validation_ids": set(val_ids),
@@ -78,7 +79,7 @@ def latest_reviews(hits):
 
 def select_rows(features, labels, reviews, active):
     # Отбор актуальных меток
-    validated_rows, source_counts = dataset.build_rows(features, labels)
+    validated_rows, source_counts = dataset.build_rows(features, labels, allow_synthetic=bool(active and active.get("allow_synthetic")))
     latest_label = dataset.last_labels(labels)
     latest_review = latest_reviews(reviews)
     counts = Counter(source_counts)
@@ -99,9 +100,15 @@ def select_rows(features, labels, reviews, active):
             continue
         review_id = str(label.get("review_event_id") or "")
         review = latest_review.get(alert_id)
+        if row["label_source"] == "synthetic_scenario" and (not review_id or not alert_id.startswith("socml-syn-")):
+            counts["synthetic_without_review"] += 1
+            continue
         if review_id:
             if not review or review_id != review.get("review_event_id"):
                 counts["review_superseded_or_missing"] += 1
+                continue
+            if row["label_source"] == "synthetic_scenario" and review.get("origin") != "portal":
+                counts["synthetic_nonmanual_review"] += 1
                 continue
             if review.get("verdict") != label.get("verdict"):
                 counts["review_verdict_conflict"] += 1
@@ -129,6 +136,7 @@ def select_rows(features, labels, reviews, active):
             "label_event_id": str(label.get("label_event_id") or ""),
             "review_event_id": review_id,
             "verdict": str(label.get("verdict") or ""),
+            "source_type": str(label.get("source_type") or ""),
         })
     require(len({r["feature_doc_id"] for r in included}) == len(included),
             "Обнаружены повторные feature ID")

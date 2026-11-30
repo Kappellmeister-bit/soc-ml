@@ -81,7 +81,7 @@ def build_label(client, *, alert_id: str, review_id: str, verdict: str,
         raise ValueError("Метка не совпадает с последним однозначным TP/FP review")
     if source_type not in ssh_labels.ORIGINS or ssh_labels.ORIGINS[source_type] != verdict:
         raise ValueError("Происхождение не соответствует TP/FP")
-    if allow_training and not source_type.startswith("observed_"):
+    if allow_training and not source_type.startswith(("observed_", "synthetic_")):
         raise ValueError("Контролируемые сценарии нельзя включать в рабочее обучение")
     normalized_evidence = " ".join(evidence.split())
     if not 20 <= len(normalized_evidence) <= 1000:
@@ -96,6 +96,11 @@ def build_label(client, *, alert_id: str, review_id: str, verdict: str,
     if str((alert["_source"].get("rule") or {}).get("id")) not in ssh_labels.RULES:
         raise ValueError("Неподдерживаемое правило")
     f, a = feature["_source"], alert["_source"]
+    is_synthetic = (alert_id.startswith("socml-syn-") and
+                    (a.get("agent") or {}).get("name") == "synthetic-ssh-lab" and
+                    str((a.get("rule") or {}).get("description") or "").startswith("[SYNTHETIC SOC-ML "))
+    if source_type.startswith("synthetic_") != is_synthetic:
+        raise ValueError("Происхождение метки не соответствует синтетическому документу")
     label_id = "rv-" + hashlib.sha256(
         (review_id + "\0" + alert_id).encode("utf-8")
     ).hexdigest()[:40]

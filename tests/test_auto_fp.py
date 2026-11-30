@@ -58,7 +58,7 @@ class FakeRepo:
 def row(score=0.1, *, timestamp='2026-11-24T15:01:00+00:00'):
     return {'wazuh_doc_id': 'doc1', 'model_version': 'v0001',
             'feature_doc_id': 'fid1', 'feature_version': 'v3',
-            'predicted_attack': False, 'attack_probability': score,
+            'predicted_attack': score >= 0.5, 'attack_probability': score, 'threshold': 0.5,
             'timestamp': timestamp}
 
 
@@ -160,6 +160,16 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(saved['model_score'], 0.1)
         self.assertEqual(saved['auto_threshold'], 0.3)
         self.assertIn('автоматически', saved['note'])
+
+    def test_model_threshold_caps_policy(self):
+        for score, expected in [(0.144784, 1), (0.144785, 0), (0.16, 0)]:
+            with self.subTest(score=score):
+                item = dict(row(score), threshold=0.144785,
+                            predicted_attack=score >= 0.144785)
+                repo = FakeRepo(rows=[item])
+                self.assertEqual(self._run(repo, enabled_policy(0.20))['created'], expected)
+                if expected:
+                    self.assertEqual(repo.created[0]['auto_threshold'], 0.144785)
 
     def test_repeat_idempotent(self):
         repo = FakeRepo(rows=[row()])

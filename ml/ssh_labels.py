@@ -28,6 +28,8 @@ ORIGINS = {
     "controlled_benign": "fp",
     "observed_attack": "tp",
     "observed_benign": "fp",
+    "synthetic_attack": "tp",
+    "synthetic_benign": "fp",
 }
 MAPPING = {
     "settings": {"number_of_shards": 1, "number_of_replicas": 0},

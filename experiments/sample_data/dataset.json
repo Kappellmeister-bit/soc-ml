@@ -1,0 +1,202 @@
+{
+  "feature_documents": 24,
+  "profiles": {
+    "automation_retry": [
+      [
+        10,
+        40
+      ],
+      [
+        10,
+        110
+      ],
+      [
+        1,
+        8
+      ],
+      [
+        0,
+        40
+      ],
+      [
+        0,
+        20
+      ]
+    ],
+    "dictionary": [
+      [
+        12,
+        45
+      ],
+      [
+        15,
+        110
+      ],
+      [
+        3,
+        14
+      ],
+      [
+        0,
+        30
+      ],
+      [
+        0,
+        4
+      ]
+    ],
+    "manual_mistakes": [
+      [
+        8,
+        16
+      ],
+      [
+        45,
+        118
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        0,
+        15
+      ],
+      [
+        0,
+        8
+      ]
+    ],
+    "slow_attempts": [
+      [
+        8,
+        16
+      ],
+      [
+        75,
+        118
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        0,
+        15
+      ],
+      [
+        0,
+        5
+      ]
+    ],
+    "stale_credentials": [
+      [
+        8,
+        30
+      ],
+      [
+        15,
+        115
+      ],
+      [
+        1,
+        4
+      ],
+      [
+        0,
+        35
+      ],
+      [
+        0,
+        15
+      ]
+    ],
+    "targeted": [
+      [
+        8,
+        24
+      ],
+      [
+        20,
+        115
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        0,
+        20
+      ],
+      [
+        0,
+        5
+      ]
+    ]
+  },
+  "provenance": "synthetic scenario assumptions; not measured Wazuh telemetry",
+  "seed": 42,
+  "sha256": {
+    "events.jsonl": "a37dc98c79718a606a7241a4840dc6bbf6703e7eb45bd38ab54fbf92a69624bc",
+    "features.jsonl": "2db4ddb2328eecc271e0104ea1473afcc26cdba4e732adedb9081527c31f7bd5",
+    "manifest.jsonl": "bce91982abe30d12c7d3728a5de2ea8eac9fd80803da57c370eeaf0b1248cdc1",
+    "source_registry.json": "1e97135add0feae4eca6b486650eb1a9211bbfc07813248bbedfd225ea74695a",
+    "test.csv": "fe900d735c0dbe0e8932b36aa1d513b98296858b84728edc2e2803d042969cd0",
+    "train_initial.csv": "fdef14db93b31dfcfae9758a783f7a5d9aefc7cbf3414cae42e67c602a06a7cd",
+    "update_1.csv": "6372506c809acf8a10de0845941a3ce23acde1cd0b4b90a76dc0f433cf09523f",
+    "update_2.csv": "6afec570f67bf6cb3e6224092c433940dd57a88dad4aec574c82660e44e5aa9a",
+    "update_3.csv": "1a4aa8c5373e1f43da482d8ec852124693591fc23574dcbcdc1ece61584147e0",
+    "validation.csv": "46c040b09a977b22f5f65baf966bc5da525585656aa6bc312f188ed0f688a6f0"
+  },
+  "source_documents": 1054,
+  "splits": {
+    "test": {
+      "classes": {
+        "0": 2,
+        "1": 2
+      },
+      "count": 4,
+      "groups": 1
+    },
+    "train_initial": {
+      "classes": {
+        "0": 2,
+        "1": 2
+      },
+      "count": 4,
+      "groups": 1
+    },
+    "update_1": {
+      "classes": {
+        "0": 2,
+        "1": 2
+      },
+      "count": 4,
+      "groups": 1
+    },
+    "update_2": {
+      "classes": {
+        "0": 2,
+        "1": 2
+      },
+      "count": 4,
+      "groups": 1
+    },
+    "update_3": {
+      "classes": {
+        "0": 2,
+        "1": 2
+      },
+      "count": 4,
+      "groups": 1
+    },
+    "validation": {
+      "classes": {
+        "0": 2,
+        "1": 2
+      },
+      "count": 4,
+      "groups": 1
+    }
+  }
+}

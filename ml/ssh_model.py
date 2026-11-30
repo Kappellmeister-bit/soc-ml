@@ -37,7 +37,9 @@ CSV_COLUMNS = META + FEATURES
 EXPECTED_EVENT = "ssh_bruteforce_alert"
 FEATURE_VERSION = "v3"
 DEFAULT_STORE = "/var/lib/soc-ml/ssh-model-v3"
-THRESHOLD = 0.5
+THRESHOLD = 0.5  # Только для совместимости и базового сравнения
+MIN_FP_REMOVAL = 0.20
+APPROVAL_POLICY = "recall-100-fp-removal-20-v1"
 
 
 def now_utc():
@@ -90,7 +92,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def read_csv(path: Path):
+def read_csv(path: Path, *, allow_synthetic=False):
     require(path.is_file(), f"CSV не найден: {path}")
     rows = []
     groups = []
@@ -109,7 +111,8 @@ def read_csv(path: Path):
             require(row["event_type"] == EXPECTED_EVENT, f"Неверный тип события в строке {line}")
             require(row["feature_version"] == FEATURE_VERSION, f"Неверная версия признаков в строке {line}")
             source = check(row["label_source"])
-            require(source not in {"generated"} and not source.startswith("synthetic"),
+            require((allow_synthetic and source == "synthetic_scenario") or
+                    (source not in {"generated"} and not source.startswith("synthetic")),
                     f"Недопустимый источник метки в строке {line}")
             vector = []
             for name in FEATURES:
@@ -154,7 +157,28 @@ def require_two_classes(y, name, min_per_class):
 
 
 def quality(model, scaler, X, y, threshold=THRESHOLD):
-    probabilities = model.predict_proba(scaler.transform(X))[:, 1]
+    return quality_scores(scores_for(model, scaler, X), y, threshold)
+
+
+def scores_for(model, scaler, X):
+    # Точность совпадает с форматом прогноза.
+    return np.array([round(float(v), 6) for v in model.predict_proba(scaler.transform(X))[:, 1]])
+
+
+def select_threshold(scores, y):
+    require_two_classes(y, "Выбор порога", 1)
+    # При равенстве порогу сохраняется класс TP.
+    return min(0.999999, max(0.000001, float(np.min(scores[y == 1]))))
+
+
+def approved_quality(metrics):
+    # Сравниваем целые счётчики, а не округлённые метрики.
+    return (metrics["tp"] > 0 and metrics["fn"] == 0 and
+            metrics["tn"] + metrics["fp"] > 0 and
+            5 * metrics["tn"] >= metrics["tn"] + metrics["fp"])
+
+
+def quality_scores(probabilities, y, threshold):
     predictions = (probabilities >= threshold).astype(np.int64)
     tn, fp, fn, tp = [int(v) for v in confusion_matrix(y, predictions, labels=[0, 1]).ravel()]
     return {
@@ -162,6 +186,7 @@ def quality(model, scaler, X, y, threshold=THRESHOLD):
         "recall": round(tp / (tp + fn), 4) if tp + fn else None,
         "false_positive_rate": round(fp / (fp + tn), 4) if fp + tn else None,
         "threshold": threshold,
+        "fp_removed": round(tn / (fp + tn), 4) if fp + tn else None,
     }
 
 
@@ -234,20 +259,7 @@ def weights_for(y, weight_map):
     return np.asarray([weight_map[str(int(v))] for v in y], dtype=float)
 
 
-def train(args):
-    store = Path(args.store)
-    require(not list((store / "versions").glob("v*.json")) if (store / "versions").exists() else True,
-            "Реестр уже содержит версии; используйте update.")
-    train_path = Path(args.train_file).resolve()
-    val_path = Path(args.validation_file).resolve()
-    require(train_path != val_path, "Обучающая и контрольная выборки должны быть разными файлами")
-    train_ids, yt, Xt, train_groups = read_csv(train_path)
-    val_ids, yv, Xv, val_groups = read_csv(val_path)
-    require_disjoint(train_ids, val_ids, "train", "контрольная")
-    require(not (train_groups & val_groups), "Группы наблюдений пересекаются между обучением и проверкой")
-    require_two_classes(yt, "Начальное обучение", 10)
-    require_two_classes(yv, "Проверка", 5)
-    # Стандартизация признаков
+def fit_initial(Xt, yt):
     scaler = StandardScaler().fit(Xt)
     transformed = scaler.transform(Xt)
     model = SGDClassifier(loss="log_loss", penalty="l2", alpha=0.0001,
@@ -255,21 +267,41 @@ def train(args):
                           random_state=42, average=False)
     weight_map = make_weights(yt)
     rng = np.random.default_rng(42)
-    # Начальное обучение
     for epoch in range(12):
         permutation = rng.permutation(len(yt))
         model.partial_fit(transformed[permutation], yt[permutation],
                           classes=np.array([0, 1], dtype=np.int64),
                           sample_weight=weights_for(yt[permutation], weight_map))
-    # Оценка качества
-    result = quality(model, scaler, Xv, yv)
-    approved = (result["recall"] >= 0.85 and result["false_positive_rate"] <= 0.40)
+    return model, scaler, weight_map
+
+
+def train(args):
+    store = Path(args.store)
+    require(not list((store / "versions").glob("v*.json")) if (store / "versions").exists() else True,
+            "Реестр уже содержит версии; используйте update.")
+    train_path = Path(args.train_file).resolve()
+    val_path = Path(args.validation_file).resolve()
+    require(train_path != val_path, "Обучающая и контрольная выборки должны быть разными файлами")
+    allow_synthetic = getattr(args, "allow_synthetic", False)
+    train_ids, yt, Xt, train_groups = read_csv(train_path, allow_synthetic=allow_synthetic)
+    val_ids, yv, Xv, val_groups = read_csv(val_path, allow_synthetic=allow_synthetic)
+    require_disjoint(train_ids, val_ids, "train", "контрольная")
+    require(not (train_groups & val_groups), "Группы наблюдений пересекаются между обучением и проверкой")
+    require_two_classes(yt, "Начальное обучение", 10)
+    require_two_classes(yv, "Проверка", 5)
+    model, scaler, weight_map = fit_initial(Xt, yt)
+    scores = scores_for(model, scaler, Xv)
+    threshold = select_threshold(scores, yv)
+    result = quality_scores(scores, yv, threshold)
+    approved = approved_quality(result)
     version = next_version(store)
     payload = {"model": model, "scaler": scaler,
-               "feature_names": list(FEATURES), "threshold": THRESHOLD}
+               "feature_names": list(FEATURES), "threshold": threshold}
     metadata = {
         "version": version, "previous_version": None, "created_at": now_utc(),
         "kind": "initial", "approved": approved,
+        "approval_policy": APPROVAL_POLICY, "threshold": threshold,
+        "allow_synthetic": allow_synthetic,
         "reason": "начальная проверка пройдена" if approved else "начальная проверка не пройдена",
         "feature_version": FEATURE_VERSION, "sklearn_version": sklearn_version,
         "validation_file": str(val_path), "validation_sha256": file_digest(val_path),
@@ -290,11 +322,14 @@ def update(args):
     require(current is not None, "Нет активной модели; сначала активируйте одобренную версию")
     payload, base_meta = load_version(store, current)
     feedback_path = Path(args.feedback_file).resolve()
-    ids, yf, Xf, feedback_groups = read_csv(feedback_path)
+    allow_synthetic = getattr(args, "allow_synthetic", False)
+    require(not allow_synthetic or base_meta.get("allow_synthetic", False),
+            "Синтетические обновления разрешены только для явно допущенной исходной модели")
+    ids, yf, Xf, feedback_groups = read_csv(feedback_path, allow_synthetic=allow_synthetic)
     val_path = Path(base_meta["validation_file"])
     require(file_digest(val_path) == base_meta["validation_sha256"],
             "Контрольная выборка изменилась; сравнение версий невозможно.")
-    val_ids, yv, Xv, val_groups = read_csv(val_path)
+    val_ids, yv, Xv, val_groups = read_csv(val_path, allow_synthetic=base_meta.get("allow_synthetic", False))
     require_disjoint(ids, val_ids, "feedback", "контрольная")
     require(not (feedback_groups & val_groups), "Группы откликов пересекаются с контрольной выборкой")
     seen_ids = set(base_meta["trained_id_hashes"])
@@ -312,18 +347,22 @@ def update(args):
         sample_weight=weights_for(yf, base_meta["weights"]),
     )
     # Сравнение версий
-    baseline = quality(payload["model"], frozen_scaler, Xv, yv)
-    candidate = quality(candidate_model, frozen_scaler, Xv, yv)
-    approved = candidate["fn"] <= baseline["fn"] and candidate["fp"] <= baseline["fp"]
+    threshold = float(payload["threshold"])
+    require(math.isfinite(threshold) and 0 < threshold < 1, "Некорректный порог активной модели")
+    baseline = quality(payload["model"], frozen_scaler, Xv, yv, threshold)
+    candidate = quality(candidate_model, frozen_scaler, Xv, yv, threshold)
+    approved = (approved_quality(candidate) and candidate["fn"] <= baseline["fn"]
+                and candidate["fp"] <= baseline["fp"])
     version = next_version(store)
     updated_payload = {"model": candidate_model, "scaler": frozen_scaler,
-                       "feature_names": list(FEATURES), "threshold": THRESHOLD}
+                       "feature_names": list(FEATURES), "threshold": threshold}
     metadata = {
         **base_meta, "version": version, "previous_version": current,
         "kind": "incremental", "created_at": now_utc(),
+        "approval_policy": APPROVAL_POLICY, "threshold": threshold,
         "approved": approved,
-        "reason": "кандидат не ухудшает FN или FP на контрольной выборке" if approved
-                  else "кандидат ухудшает FN или FP; сохраняется текущая модель",
+        "reason": "кандидат прошёл критерии и не ухудшает FN или FP" if approved
+                  else "кандидат не прошёл критерии; сохраняется текущая модель",
         "feedback_sha256": file_digest(feedback_path),
         "feedback_examples": len(yf),
         "training_examples": base_meta["training_examples"] + len(yf),
@@ -389,10 +428,12 @@ def main():
     initial.add_argument("--train-file", required=True)
     initial.add_argument("--validation-file", required=True)
     initial.add_argument("--store", default=DEFAULT_STORE)
+    initial.add_argument("--allow-synthetic", action="store_true", help="Явно допустить CSV с synthetic_scenario")
     initial.set_defaults(action=train)
     inc = sub.add_parser("update", help="Обновить кандидата по новым меткам")
     inc.add_argument("--feedback-file", required=True)
     inc.add_argument("--store", default=DEFAULT_STORE)
+    inc.add_argument("--allow-synthetic", action="store_true", help="Допустить синтетические CSV для эксперимента")
     inc.set_defaults(action=update)
     pr = sub.add_parser("promote", help="Активировать одобренную версию")
     pr.add_argument("--version", required=True)

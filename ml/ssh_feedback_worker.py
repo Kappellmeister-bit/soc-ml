@@ -42,7 +42,8 @@ def cycle_lock(store: Path, execute: bool):
 def pending_candidate(store: Path, active: str):
     versions = runner.candidate_records(store)
     return [m['version'] for m in versions
-            if m.get('kind') == 'incremental' and m.get('previous_version') == active]
+            if m.get('kind') == 'incremental' and m.get('previous_version') == active
+            and m.get('approved') is not False]
 
 
 def process(client, store: Path, output_dir: Path, *, execute=False, max_records=100000):
@@ -73,6 +74,15 @@ def process(client, store: Path, output_dir: Path, *, execute=False, max_records
     feedback = output_dir / f"feedback-{active['version']}-{fingerprint}.csv"
     summary['feedback'] = str(feedback)
     summary['feedback_sha256'] = fingerprint
+    exact = [m for m in runner.candidate_records(store)
+             if m.get('kind') == 'incremental'
+             and m.get('previous_version') == active['version']
+             and m.get('feedback_sha256') == fingerprint]
+    if exact:
+        if len(exact) != 1:
+            raise RuntimeError('Существуют дублирующие версии-кандидаты')
+        return {'status': 'already_created', 'candidate': exact[0]['version'],
+                'approved': exact[0]['approved'], **summary}
     if not execute:
         return {'status': 'ready', 'write': False, **summary}
 
@@ -86,8 +96,7 @@ def process(client, store: Path, output_dir: Path, *, execute=False, max_records
     if pending_candidate(store, active['version']):
         return {'status': 'pending_candidate', **summary}
 
-    # Уникальные имена файлов
-    # Проверка выборки
+    # Проверка выборки до сохранения.
     import tempfile
     output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(output_dir, 0o700)
@@ -95,7 +104,7 @@ def process(client, store: Path, output_dir: Path, *, execute=False, max_records
     try:
         with os.fdopen(fd, 'wb') as fd_out:
             fd_out.write(payload)
-        parsed, _, _, csv_groups = ssh_model.read_csv(Path(temp_name))
+        parsed, _, _, csv_groups = ssh_model.read_csv(Path(temp_name), allow_synthetic=active.get("allow_synthetic", False))
         if len(parsed) != len(rows) or csv_groups & active['validation_groups']:
             raise RuntimeError('Валидация feedback.csv не пройдена')
     finally:
@@ -111,8 +120,7 @@ def process(client, store: Path, output_dir: Path, *, execute=False, max_records
 
 def run(args):
     store, output = Path(args.store), Path(args.output_dir)
-    # Проверка наличия модели
-    # Повторная проверка версии
+    # Проверка версии модели.
     if exporter.active_metadata(store) is None:
         return {'status': 'no_active_model', 'message': 'Нет активной одобренной модели'}
     with cycle_lock(store, execute=args.execute):

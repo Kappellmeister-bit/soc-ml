@@ -94,6 +94,16 @@ def _create_auto_fp(repo, row, policy, state, *, now=None, policy_path=None):
         if (current.get('model_version') != state['model_version'] or live_score is None
                 or abs(live_score - score) > 1e-12 or current.get('timestamp') != row.get('timestamp')):
             return False
+        # Порог Auto FP не превышает порог модели.
+        try:
+            model_threshold = float(current['threshold'])
+        except (KeyError, TypeError, ValueError):
+            return False
+        if not math.isfinite(model_threshold) or not 0 < model_threshold < 1:
+            return False
+        effective_threshold = min(settings['threshold'], model_threshold)
+        if score >= effective_threshold or current.get('predicted_attack') is not False:
+            return False
         stamp = now or datetime.now(timezone.utc).isoformat(timespec='microseconds')
         doc_id = 'afp-' + hashlib.sha256(
             (alert['wazuh_index'] + '\0' + alert_id).encode('utf-8')).hexdigest()[:32]
@@ -110,7 +120,7 @@ def _create_auto_fp(repo, row, policy, state, *, now=None, policy_path=None):
             'origin': 'auto_ml',
             'model_version': state['model_version'],
             'model_score': score,
-            'auto_threshold': settings['threshold'],
+            'auto_threshold': effective_threshold,
             'event_type': 'ssh_bruteforce_alert',
             'policy_revision': policy['revision'],
             'prediction_timestamp': row['timestamp'],

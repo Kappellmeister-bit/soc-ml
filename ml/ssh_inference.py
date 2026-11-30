@@ -130,7 +130,7 @@ def run(client, store, write=False, limit=5000):
             "feature_version": "v3",
             "model_version": version,
             "attack_probability": round(prob, 6),
-            "predicted_attack": bool(prob >= threshold),
+            "predicted_attack": bool(round(prob, 6) >= threshold),
             "threshold": threshold,
         }
         print(json.dumps({"wazuh_doc_id": raw["wazuh_doc_id"], "model": version,

@@ -37,3 +37,7 @@ Thumbs.db
 /data/
 /models/
 /reviews.json
+
+# Небольшой воспроизводимый пример для документации
+!/experiments/sample_data/*.csv
+!/experiments/sample_data/*.jsonl

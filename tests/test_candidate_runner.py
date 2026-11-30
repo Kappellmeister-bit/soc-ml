@@ -117,8 +117,13 @@ class Fixtures(unittest.TestCase):
 
     def test_different_pending_candidate(self):
         self.save_meta({'version':'v0002','kind':'incremental',
-                        'feedback_sha256':'other','previous_version':'v0001','approved':False})
+                        'feedback_sha256':'other','previous_version':'v0001','approved':True})
         self.assertEqual(runner.preflight(self.store,self.feedback)['status'],'pending_candidate')
+
+    def test_rejected_candidate_does_not_block_new_batch(self):
+        self.save_meta({'version':'v0002','kind':'incremental',
+                        'feedback_sha256':'other','previous_version':'v0001','approved':False})
+        self.assertEqual(runner.preflight(self.store,self.feedback)['status'],'ready')
 
     def test_execute_once_then_idempotent(self):
         def fake_update(args):

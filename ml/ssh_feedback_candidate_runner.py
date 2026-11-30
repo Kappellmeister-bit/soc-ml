@@ -66,7 +66,8 @@ def preflight(store: Path, feedback: Path):
     require(manifest.get("validation_sha256") == active_meta["validation_sha256"],
             "Манифест связан с другой контрольной выборкой")
     require(manifest.get("feature_version") == "v3", "Неверная версия признаков в манифесте")
-    ids, yf, Xf, groups = ssh_model.read_csv(feedback)
+    allow_synthetic = active_meta.get("allow_synthetic") is True
+    ids, yf, Xf, groups = ssh_model.read_csv(feedback, allow_synthetic=allow_synthetic)
     require(manifest.get("rows") == len(ids), "Количество меток не совпадает с CSV")
     evidence = manifest.get("labels")
     require(isinstance(evidence, list) and len(evidence) == len(ids),
@@ -79,16 +80,21 @@ def preflight(store: Path, feedback: Path):
         rows = list(csv.DictReader(fh))
     for row in rows:
         src = row["label_source"]
-        require(src in ("observed_attack", "observed_benign"),
+        require(src in ("observed_attack", "observed_benign") or (allow_synthetic and src == "synthetic_scenario"),
                 f"Запрещённый источник обучения: {src}")
         p = provenance[row["feature_doc_id"]]
         verdict = "tp" if row["label"] == "1" else "fp"
         require(p.get("verdict") == verdict and bool(p.get("label_event_id")),
                 "Метка в CSV не совпадает с подтверждением")
-        require((src == "observed_attack") == (verdict == "tp"),
-                "Некорректное соответствие класса происхождению")
+        if src == "synthetic_scenario":
+            require(p.get("source_type") == ("synthetic_attack" if verdict == "tp" else "synthetic_benign")
+                    and p.get("review_event_id") and str(p.get("wazuh_doc_id", "")).startswith("socml-syn-"),
+                    "Нет подтверждения синтетического происхождения")
+        else:
+            require((src == "observed_attack") == (verdict == "tp"),
+                    "Некорректное соответствие класса происхождению")
 
-    validation_ids, _, _, validation_groups = ssh_model.read_csv(validation_path)
+    validation_ids, _, _, validation_groups = ssh_model.read_csv(validation_path, allow_synthetic=active_meta.get("allow_synthetic", False))
     require(not (set(ids) & set(validation_ids)) and not (groups & validation_groups),
             "Обнаружено пересечение с контрольной выборкой")
     require(not (set(ssh_model.id_digest(x) for x in ids) &
@@ -105,7 +111,7 @@ def preflight(store: Path, feedback: Path):
                 "candidate": exact[0]["version"], "rows": len(ids),
                 "message": "Кандидат уже существует; повторное обучение запрещено"}
     pending = [m for m in existing if m.get("kind") == "incremental" and
-               m.get("previous_version") == active]
+               m.get("previous_version") == active and m.get("approved") is not False]
     if pending:
         return {"status": "pending_candidate", "active": active,
                 "candidate": pending[-1]["version"], "rows": len(ids),
@@ -131,8 +137,7 @@ def exclusive_lock(store):
 
 
 def execute(store, feedback):
-    # Создание кандидата
-    # Проверка необходимости обновления
+    # Проверка необходимости обновления.
     initial = preflight(store, feedback)
     if initial["status"] != "ready":
         return initial
@@ -141,7 +146,8 @@ def execute(store, feedback):
         if before["status"] != "ready":
             return before
         sha = before["sha256"]
-        ssh_model.update(SimpleNamespace(store=str(store), feedback_file=str(feedback)))
+        ssh_model.update(SimpleNamespace(store=str(store), feedback_file=str(feedback),
+                                         allow_synthetic=bool(jload(ssh_model.meta_path(store, before["active"])).get("allow_synthetic"))))
         after = [m for m in candidate_records(store)
                  if m.get("kind") == "incremental" and
                  m.get("previous_version") == before["active"] and

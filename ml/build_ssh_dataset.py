@@ -101,7 +101,7 @@ def valid_features(hit):
     return numbers
 
 
-def build_rows(feature_hits, label_hits):
+def build_rows(feature_hits, label_hits, *, allow_synthetic=False):
     labels = last_labels(label_hits)
     counts = Counter()
     feats = {}
@@ -136,7 +136,10 @@ def build_rows(feature_hits, label_hits):
         if source.startswith("controlled_"):
             counts["controlled_excluded"] += 1
             continue
-        if source not in SOURCE_VERDICT or SOURCE_VERDICT[source] != verdict:
+        sources = dict(SOURCE_VERDICT)
+        if allow_synthetic:
+            sources.update({"synthetic_attack": "tp", "synthetic_benign": "fp"})
+        if source not in sources or sources[source] != verdict:
             counts["unsupported_origin"] += 1
             continue
         if label.get("training_eligible") is not True:
@@ -155,7 +158,7 @@ def build_rows(feature_hits, label_hits):
             "feature_doc_id": hit["_id"], "label": "1" if verdict == "tp" else "0",
             "agent_id": str(src["agent_id"]), "source_ip": str(src["source_ip"]),
             "event_type": "ssh_bruteforce_alert", "feature_version": "v3",
-            "label_source": source, "dataset_group": group,
+            "label_source": "synthetic_scenario" if source.startswith("synthetic_") else source, "dataset_group": group,
         }
         row.update(zip(FEATURES, numbers))
         rows.append(row)

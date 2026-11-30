@@ -80,7 +80,7 @@ class FullFeedbackTest(unittest.TestCase):
                 self.assertEqual(result['candidate'],'v0002')
                 self.assertEqual(ssh_model.active_state(store)['active_version'],'v0001')
                 again=worker.process(object(),store,outdir,execute=True)
-                self.assertEqual(again['status'],'pending_candidate')
+                self.assertEqual(again['status'], 'pending_candidate' if result['approved'] else 'already_created')
             feedback=next(outdir.glob('feedback-*.csv'))
             ids, y, X, groups=ssh_model.read_csv(feedback)
             self.assertEqual(len(ids),6)
