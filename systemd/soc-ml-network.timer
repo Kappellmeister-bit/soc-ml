@@ -1,0 +1,11 @@
+[Unit]
+Description=Классификация Port Scan и DoS
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=30s
+Unit=soc-ml-network.service
+
+[Install]
+WantedBy=timers.target

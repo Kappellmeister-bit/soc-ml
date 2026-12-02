@@ -19,6 +19,7 @@ REVIEW_INDEX = 'soc-ml-reviews-v1'
 PREDICTION_INDEX = 'soc-ml-predictions-v1'
 RUNTIME_INDEX = 'soc-ml-runtime-v1'
 RUNTIME_ID = 'ssh-v3'
+NETWORK_RULES = {'100510': 'port_scan', '100511': 'dos'}
 
 
 class WazuhError(RuntimeError):
@@ -43,7 +44,7 @@ class WazuhRepository:
         # Проверка сертификата CA
         context.check_hostname = False
         self.opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context))
-        rules = os.environ.get('SOCML_WAZUH_RULES', '5712,5763').split(',')
+        rules = os.environ.get('SOCML_WAZUH_RULES', '5712,5763,100510,100511').split(',')
         self.rules = [r.strip() for r in rules if r.strip().isdigit()]
         if not self.rules:
             raise RuntimeError('Не указаны корректные номера правил')
@@ -85,20 +86,22 @@ class WazuhRepository:
         self._request(f'/{REVIEW_INDEX}/_search', body={'size': 0, 'query': {'match_all': {}}})
         return True
 
-    def _runtime_state(self):
+    def _runtime_state(self, category=None):
         # Актуальность прогноза
         try:
-            result = self._request(f'/{RUNTIME_INDEX}/_doc/{RUNTIME_ID}', method='GET')
+            runtime_id = category + '-flow-v1' if category else RUNTIME_ID
+            schema = 'flow-window-v1' if category else 'v3'
+            result = self._request(f'/{RUNTIME_INDEX}/_doc/{runtime_id}', method='GET')
             row = result.get('_source') or {}
             mode = row.get('mode')
             version = row.get('model_version')
             stamp = datetime.fromisoformat(str(row.get('timestamp', '')).replace('Z', '+00:00'))
             age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
-            if not (-60 <= age <= 15 * 60) or row.get('feature_version') != 'v3':
+            if not (-60 <= age <= 15 * 60) or row.get('feature_version') != schema:
                 raise ValueError('Expired or invalid model status')
             if mode == 'approved' and re.fullmatch(r'v[0-9]{4}', str(version)):
                 return {'mode': mode, 'model_version': version}
-            if mode == 'prototype' and re.fullmatch(r'prototype-v3-[0-9]{4}', str(version)):
+            if not category and mode == 'prototype' and re.fullmatch(r'prototype-v3-[0-9]{4}', str(version)):
                 return {'mode': mode, 'model_version': version}
         except (WazuhError, ValueError, TypeError, OverflowError) as exc:
             logging.getLogger(__name__).warning('Статус ML недоступен: %s', exc)
@@ -259,7 +262,7 @@ class WazuhRepository:
             logging.getLogger(__name__).warning('Теневые прогнозы недоступны: %s', exc)
             return {}
 
-    def _get_predictions(self, alert_ids, model_version):
+    def _get_predictions(self, alert_ids, model_version, category=None):
         ids = [str(value) for value in alert_ids if value]
         if not ids:
             return {}
@@ -271,11 +274,12 @@ class WazuhRepository:
                 query = {
                     'size': 500,
                     '_source': ['wazuh_doc_id', 'model_version', 'attack_probability',
-                                'predicted_attack', 'threshold', 'timestamp'],
+                                'predicted_attack', 'threshold', 'timestamp', 'wazuh_index', 'event_type', 'feature_version'],
                     'query': {'bool': {'filter': [
                         {'terms': {'wazuh_doc_id': ids}},
                         {'term': {'model_version': model_version}},
-                        {'term': {'feature_version': 'v3'}},
+                        {'term': {'feature_version': 'flow-window-v1' if category else 'v3'}},
+                        *([{'term': {'event_type': category + '_alert'}}] if category else []),
                     ]}},
                     'sort': [{'timestamp': {'order': 'desc'}}, {'feature_doc_id': {'order': 'asc'}}],
                 }
@@ -288,7 +292,8 @@ class WazuhRepository:
                     key = record.get('wazuh_doc_id')
                     if (key in ids and key not in result
                             and record.get('model_version') == model_version
-                            and isinstance(record.get('predicted_attack'), bool)):
+                            and isinstance(record.get('predicted_attack'), bool)
+                            and (not category or (record.get('event_type') == category + '_alert' and record.get('feature_version') == 'flow-window-v1'))):
                         try:
                             score = float(record['attack_probability'])
                             threshold = float(record['threshold'])
@@ -321,11 +326,22 @@ class WazuhRepository:
         hits = self._search(body)
         reviews = self._get_indexer_reviews(hit.get('_id') for hit in hits)
         labels = self._get_verified_labels([hit.get('_id') for hit in hits], reviews)
-        state = self._runtime_state()
-        ids = [hit.get('_id') for hit in hits]
-        predictions = self._get_predictions(ids, state['model_version']) if state['mode'] == 'approved' else {}
-        shadow_predictions = self._get_shadow_predictions(ids, state['model_version']) if state['mode'] == 'prototype' else {}
-        return [self._adapt(hit, reviews, predictions, shadow_predictions, state, labels) for hit in hits]
+        return self._adapt_hits(hits, reviews, labels)
+
+    def _adapt_hits(self, hits, reviews, labels):
+        groups = {}
+        for hit in hits:
+            rule = str((hit.get('_source', {}).get('rule') or {}).get('id'))
+            groups.setdefault(NETWORK_RULES.get(rule), []).append(hit)
+        adapted = {}
+        for category, rows in groups.items():
+            state = self._runtime_state(category) if category else self._runtime_state()
+            ids = [hit.get('_id') for hit in rows]
+            predictions = (self._get_predictions(ids, state['model_version'], category) if category else self._get_predictions(ids, state['model_version'])) if state['mode'] == 'approved' else {}
+            shadow = self._get_shadow_predictions(ids, state['model_version']) if state['mode'] == 'prototype' else {}
+            for hit in rows:
+                adapted[hit['_id']] = self._adapt(hit, reviews, predictions, shadow, state, labels)
+        return [adapted[hit['_id']] for hit in hits]
 
     def get_alert(self, alert_id):
         if not _SAFE_ID.fullmatch(alert_id):
@@ -341,10 +357,7 @@ class WazuhRepository:
             return None
         reviews = self._get_indexer_reviews([alert_id])
         labels = self._get_verified_labels([alert_id], reviews)
-        state = self._runtime_state()
-        predictions = self._get_predictions([alert_id], state['model_version']) if state['mode'] == 'approved' else {}
-        shadow = self._get_shadow_predictions([alert_id], state['model_version']) if state['mode'] == 'prototype' else {}
-        return self._adapt(hits[0], reviews, predictions, shadow, state, labels)
+        return self._adapt_hits(hits, reviews, labels)[0]
 
     @staticmethod
     def _pretty_time(raw):
@@ -375,13 +388,29 @@ class WazuhRepository:
             {'label': 'Источник', 'value': ip},
             {'label': 'Тип журнала', 'value': src.get('location', '—')},
         ]
+        category = NETWORK_RULES.get(str(rule.get('id')))
+        network = data.get('socml') or {} if category else {}
+        prediction = predictions.get(_id)
+        if category:
+            ip = network.get('src_ip') or '—'
+            user = '—'
+            details = [item for item in details if item['label'] not in ('Порог корреляции (событий)', 'Источник')]
+            details += [{'label': 'Источник', 'value': ip}, {'label': 'Назначение', 'value': network.get('dst_ip','—')},
+                        {'label': 'Происхождение', 'value': network.get('origin','—')},
+                        {'label': 'Окно', 'value': network.get('window_id','—')}]
+            details += [{'label': key, 'value': value} for key,value in (network.get('features') or {}).items()]
+            if prediction and prediction.get('wazuh_index') != hit.get('_index'):
+                prediction = None
         return {
+            'category': category or 'ssh',
             'id': _id,
             'wazuh_id': str(src.get('id', '—')),
             'wazuh_index': str(hit.get('_index', '—')),
             'title': {
                 '5712': 'Подозрение на перебор SSH: несуществующие пользователи',
                 '5763': 'Подозрение на перебор SSH: ошибки пароля',
+                '100510': 'Port Scan — подозрение на сканирование портов',
+                '100511': 'DoS — подозрение на отказ в обслуживании',
             }.get(str(rule.get('id')), 'Предупреждение Wazuh'),
             'agent': agent.get('name', '—'),
             'source_ip': ip,
@@ -394,7 +423,7 @@ class WazuhRepository:
             'raw_evidence': [src.get('full_log', ''), src.get('previous_output', '')],
             'review': history[-1] if history else None,
             'history': history,
-            'prediction': predictions.get(_id),
+            'prediction': prediction,
             'shadow_prediction': shadow_predictions.get(_id),
             'model_mode': state['mode'],
             'label_status': labels.get(_id),

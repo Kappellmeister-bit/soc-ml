@@ -1,0 +1,18 @@
+<group name="socml,network_replay,">
+  <rule id="100510" level="7">
+    <decoded_as>json</decoded_as>
+    <field name="socml.schema">^flow-window-v1$</field>
+    <field name="socml.origin">^cicids_replay$</field>
+    <field name="socml.category">^port_scan$</field>
+    <description>SOC-ML: Port Scan (dataset replay)</description>
+    <group>socml_port_scan,</group>
+  </rule>
+  <rule id="100511" level="7">
+    <decoded_as>json</decoded_as>
+    <field name="socml.schema">^flow-window-v1$</field>
+    <field name="socml.origin">^cicids_replay$</field>
+    <field name="socml.category">^dos$</field>
+    <description>SOC-ML: DoS (dataset replay)</description>
+    <group>socml_dos,</group>
+  </rule>
+</group>

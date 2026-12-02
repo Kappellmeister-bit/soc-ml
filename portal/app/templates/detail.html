@@ -20,7 +20,7 @@
       <div class="info-grid">
         <div><small>IP-адрес источника</small><strong class="mono">{{ alert.source_ip }}</strong></div>
         <div><small>Агент</small><strong>{{ alert.agent }}</strong></div>
-        <div><small>Целевая учётная запись</small><strong>{{ alert.account }}</strong></div>
+        {% if alert.category == 'ssh' %}<div><small>Целевая учётная запись</small><strong>{{ alert.account }}</strong></div>{% endif %}
         <div><small>ID правила</small><strong>{{ alert.rule_id }}</strong></div>
         <div><small>ID исходного предупреждения</small><strong class="mono">{{ alert.wazuh_id }}</strong></div>
       </div>

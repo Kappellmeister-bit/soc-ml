@@ -24,4 +24,5 @@
     {% endfor %}
   </div>
 </section>
+<section class="panel padded"><h2>Категории (в пределах загруженной очереди)</h2>{% for name, count, reviewed_count in categories %}<p>{{ name }}: {{ count }}, проверено {{ reviewed_count }}</p>{% endfor %}</section>
 {% endblock %}

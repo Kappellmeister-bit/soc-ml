@@ -1,0 +1,11 @@
+[Unit]
+Description=Обновление моделей Port Scan и DoS
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=30min
+AccuracySec=1min
+Unit=soc-ml-network-feedback.service
+
+[Install]
+WantedBy=timers.target

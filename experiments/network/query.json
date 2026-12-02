@@ -1,0 +1,1 @@
+{"size":100,"track_total_hits":true,"query":{"bool":{"filter":[{"terms":{"rule.id":["100510","100511"]}}]}},"_source":["rule.id","agent.name","data.socml.category","data.socml.window_id","data.socml.batch_id","data.socml.features"]}

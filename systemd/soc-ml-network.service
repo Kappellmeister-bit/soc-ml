@@ -1,0 +1,27 @@
+[Unit]
+Description=Классификация Port Scan и DoS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/soc-ml/scripts
+EnvironmentFile=/etc/soc-ml/indexer.env
+ExecStart=/opt/soc-ml/.venv/bin/python /opt/soc-ml/scripts/network_workflow.py cycle
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/soc-ml
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

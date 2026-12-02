@@ -85,7 +85,7 @@ def home():
 
 
 @app.get("/alerts")
-def alerts(request: Request, q: str = "", status: str = "all"):
+def alerts(request: Request, q: str = "", status: str = "all", category: str = "all"):
     try:
         all_alerts = repo.alerts()
     except WazuhError as e:
@@ -93,7 +93,10 @@ def alerts(request: Request, q: str = "", status: str = "all"):
     q = q.strip()[:100]
     if status not in ("all", "pending", "tp", "fp", "uncertain"):
         status = "all"
+    if category not in ("all", "ssh", "port_scan", "dos"):
+        category = "all"
     filtered = [a for a in all_alerts if (
+        (category == "all" or a["category"] == category) and
         (not q or q.casefold() in " ".join([a["id"], a["title"], a["source_ip"], a["agent"], a["account"]]).casefold())
         and (status == "all" or (
             (status == "pending" and a["review"] is None) or
@@ -106,7 +109,7 @@ def alerts(request: Request, q: str = "", status: str = "all"):
         "reviewed": sum(a["review"] is not None for a in all_alerts),
     }
     return render(request, "alerts.html", title="Очередь предупреждений", alerts=filtered,
-                  stats=stats, query=q, status=status)
+                  stats=stats, query=q, status=status, category=category)
 
 
 @app.get("/alerts/{alert_id}")
@@ -146,7 +149,8 @@ def analytics(request: Request):
     reviewed = [r for r in records if r["review"]]
     verdicts = {v: sum(r["review"]["verdict"] == v for r in reviewed) for v in ("tp", "fp", "uncertain")}
     return render(request, "analytics.html", title="Аналитика", total=len(records),
-                  reviewed=len(reviewed), pending=len(records) - len(reviewed), verdicts=verdicts)
+                  reviewed=len(reviewed), pending=len(records) - len(reviewed), verdicts=verdicts,
+                  categories=[(name, sum(r["category"] == key for r in records), sum(r["category"] == key and r["review"] is not None for r in records)) for key,name in [("ssh","SSH Brute Force"),("port_scan","Port Scan"),("dos","DoS")]])
 
 
 

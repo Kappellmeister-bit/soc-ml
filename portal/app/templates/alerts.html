@@ -4,7 +4,7 @@
   <div>
     <p class="eyebrow">МОНИТОРИНГ БЕЗОПАСНОСТИ / ПРЕДУПРЕЖДЕНИЯ</p>
     <h1>Очередь предупреждений</h1>
-    <p class="subtitle">Анализ подозрительных попыток аутентификации.</p>
+    <p class="subtitle">Анализ предупреждений SSH Brute Force, Port Scan и DoS.</p>
   </div>
 </header>
 
@@ -21,6 +21,9 @@
   </div>
   <form class="filters" action="/alerts" method="get">
     <input name="q" value="{{ query }}" maxlength="100" placeholder="Поиск по ID, IP, агенту, учётной записи…" aria-label="Поиск предупреждений">
+    <select name="category" aria-label="Категория">
+      {% for value, label in [('all','Все категории'), ('ssh','SSH Brute Force'), ('port_scan','Port Scan'), ('dos','DoS')] %}<option value="{{ value }}" {% if category == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
     <select name="status" aria-label="Статус проверки">
       {% for value, label in [('all','Все статусы'), ('pending','Ожидают проверки'), ('tp','Инцидент'), ('fp','Ложное срабатывание'), ('uncertain','Не определено')] %}
       <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
@@ -36,14 +39,14 @@
         <tr>
           <td><a class="alert-title" href="/alerts/{{ a.id }}">{{ a.title }}</a><span class="muted-block">{{ a.wazuh_id }} · {{ a.timestamp }}</span></td>
           <td><strong class="mono">{{ a.source_ip }}</strong><span class="muted-block">{{ a.account }}</span></td>
-          <td>{{ a.agent }}<span class="muted-block">Порог корреляции: {{ a.failed_logins }}</span></td>
+          <td>{{ a.agent }}<span class="muted-block">{% if a.category == 'ssh' %}Порог корреляции: {{ a.failed_logins }}{% else %}{{ a.rule_id }}{% endif %}</span></td>
           <td>
             {% if not a.review %}<span class="tag tag-pending">Ожидает проверки</span>
             {% elif a.review.verdict == 'tp' %}<span class="tag tag-danger">Инцидент</span>
             {% elif a.review.verdict == 'fp' %}<span class="tag tag-success">Ложное срабатывание</span>{% if a.review.origin == 'auto_ml' %}<span class="muted-block">Классифицировано автоматически</span>{% endif %}
             {% else %}<span class="tag tag-neutral">Не определено</span>{% endif %}
           </td>
-          <td><a class="view-link" href="/alerts/{{ a.id }}">Проверить →</a></td>
+          <td>{% if a.prediction %}<span class="muted-block">Оценка: {{ '%.1f'|format(a.prediction.attack_probability * 100) }}%</span>{% endif %}<a class="view-link" href="/alerts/{{ a.id }}">Проверить →</a></td>
         </tr>
         {% else %}
         <tr><td colspan="5" class="empty">По заданным условиям предупреждения не найдены.</td></tr>

@@ -81,7 +81,11 @@ def check_repo(role: str) -> list[Path]:
                   REPO / "systemd/soc-ml-shadow.timer",
                   REPO / "systemd/soc-ml-feedback.service",
                   REPO / "systemd/soc-ml-feedback.timer",
-                  REPO / "tools/indexer_setup.py", REPO / "tools/ssh_cycle_entrypoint.py"]
+                  REPO / "tools/indexer_setup.py", REPO / "tools/ssh_cycle_entrypoint.py",
+                  REPO / "ml/network_workflow.py", REPO / "ml/setup_network.py",
+                  REPO / "ml/train_network.py", REPO / "tools/network/install.sh",
+                  REPO / "systemd/soc-ml-network.service", REPO / "systemd/soc-ml-network.timer",
+                  REPO / "systemd/soc-ml-network-feedback.service", REPO / "systemd/soc-ml-network-feedback.timer"]
     else:
         paths += [REPO / "portal/requirements.txt", REPO / "portal/app/main.py",
                   REPO / "portal/app/wazuh_repository.py",
@@ -209,7 +213,7 @@ def acquire_connection(role: str, backup: Backup) -> Connection:
     else:
         key = current.get("SOCML_PORTAL_SECRET") or secrets.token_hex(32)
         newenv = (f"SOCML_WAZUH_URL={url}\nSOCML_WAZUH_USER={username}\n"
-                  f"SOCML_WAZUH_CA={ca_target}\nSOCML_WAZUH_RULES=5712,5763\n"
+                  f"SOCML_WAZUH_CA={ca_target}\nSOCML_WAZUH_RULES={current.get('SOCML_WAZUH_RULES', '5712,5763,100510,100511')}\n"
                   f"SOCML_WAZUH_DAYS={current.get('SOCML_WAZUH_DAYS', '30')}\n"
                   f"SOCML_WAZUH_LIMIT={current.get('SOCML_WAZUH_LIMIT', '200')}\n"
                   f"SOCML_WAZUH_AGENT={current.get('SOCML_WAZUH_AGENT', '')}\n"
@@ -317,7 +321,7 @@ def portal_install(backup: Backup):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Установка классификатора SSH-предупреждений")
+    ap = argparse.ArgumentParser(description="Установка классификатора предупреждений")
     ap.add_argument("--check", action="store_true", help="Проверить файлы репозитория без установки")
     ap.add_argument("role", choices=("server", "portal"))
     args = ap.parse_args(argv)
